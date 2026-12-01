@@ -1,0 +1,17 @@
+{
+  "_source": "Open Rail Data Wiki, TOC Codes (sector codes used as toc_id in TRUST). Edit freely.",
+  "04": "DB Cargo Charters", "05": "DB Cargo", "06": "Eurostar", "07": "Rail Operations Group",
+  "08": "DB Cargo International", "09": "Freightliner Intermodal", "10": "Serco Rail Operations",
+  "11": "Freightliner Heavy Haul", "12": "Grand Union Trains", "13": "Europorte Channel",
+  "14": "Grand Central (North West)", "15": "Network Rail (On-Track Machines)", "16": "LORAM",
+  "20": "TransPennine Express", "21": "Greater Anglia", "22": "Grand Central", "23": "Northern",
+  "25": "Great Western Railway", "27": "CrossCountry", "28": "East Midlands Railway",
+  "29": "West Midlands Trains", "30": "London Overground", "31": "Network Rail Virtual Freight Co.",
+  "33": "Elizabeth line", "34": "DC Rail", "35": "Caledonian Sleeper", "36": "Vintage Trains",
+  "42": "Colas Rail", "45": "Lumo", "49": "VolkerRail", "50": "West Coast Railways",
+  "54": "GB Railfreight", "55": "Hull Trains", "56": "Tyne & Wear Metro", "60": "ScotRail",
+  "61": "LNER", "64": "Merseyrail", "65": "Avanti West Coast", "71": "Transport for Wales",
+  "74": "Chiltern Railways", "79": "c2c", "80": "Southeastern", "84": "South Western Railway",
+  "85": "Island Line", "86": "Heathrow Express", "88": "Govia Thameslink (Thameslink / GN / Southern)",
+  "89": "Locomotive Services", "92": "Network Rail", "95": "Varamis Rail", "97": "Direct Rail Services"
+}

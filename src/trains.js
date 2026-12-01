@@ -1,0 +1,231 @@
+// Keeps the latest known state of every running train and turns TRUST
+// messages into something a map can animate.
+//
+// Positioning model (v1):
+//   * ARRIVAL at a location     -> the train sits at that location.
+//   * DEPARTURE from a location -> the train moves from that location towards
+//     next_report_stanox, taking next_report_run_time minutes.
+//   The browser interpolates along that segment, so trains glide between
+//   reports instead of jumping. (v2 idea: follow track geometry, not a straight line.)
+
+const { trustTimeToEpoch, headcodeFromTrainId, categoryFromHeadcode, bool } = require('./trust');
+
+const STALE_AFTER_MS = 60 * 60 * 1000;    // no report for an hour -> drop
+const TERMINATED_LINGER_MS = 3 * 60 * 1000; // keep finished trains briefly
+const TRAIL_LENGTH = 12;
+
+class TrainStore {
+  constructor({ locations, tocNames = {}, track = null }) {
+    this.locations = locations; // Map stanox -> { name, lat, lon }
+    this.tocNames = tocNames;
+    this.track = track;         // optional TrackNetwork, for following the rails
+    this.trains = new Map();    // train_id -> state
+    this.changed = new Set();
+    this.removed = new Set();
+    this.stats = { messages: 0, movements: 0, unknownLocations: new Set() };
+  }
+
+  loc(stanox) {
+    if (!stanox) return null;
+    const l = this.locations.get(stanox);
+    if (!l) {
+      if (stanox !== '00000') this.stats.unknownLocations.add(stanox);
+      return { stanox, name: stanox, lat: null, lon: null };
+    }
+    return { stanox, name: l.name, lat: l.lat, lon: l.lon };
+  }
+
+  handle(msg) {
+    this.stats.messages++;
+    const type = msg.header.msg_type;
+    const b = msg.body;
+    const hint = Number(msg.header.msg_queue_timestamp) || Date.now();
+    switch (type) {
+      case '0001': return this.onActivation(b, hint);
+      case '0002': return this.onCancellation(b);
+      case '0003': return this.onMovement(b, hint);
+      case '0007': return this.onChangeOfIdentity(b);
+      default: return; // 0005 reinstatement / 0006 change of origin: ignored in v1
+    }
+  }
+
+  getOrCreate(trainId, tocId) {
+    let t = this.trains.get(trainId);
+    if (!t) {
+      const headcode = headcodeFromTrainId(trainId);
+      t = {
+        id: trainId,
+        headcode,
+        category: categoryFromHeadcode(headcode),
+        toc: tocId || '',
+        tocName: this.tocNames[tocId] || '',
+        uid: '',
+        origin: null,
+        originDep: null,
+        status: '',
+        variation: 0,
+        event: '',
+        from: null,
+        to: null,
+        departedAt: null,
+        runTimeMs: 0,
+        lastReportAt: null,
+        lastSeen: Date.now(),
+        terminated: false,
+        platform: '',
+        trail: [],
+      };
+      this.trains.set(trainId, t);
+    }
+    return t;
+  }
+
+  onActivation(b, hint) {
+    const t = this.getOrCreate(b.train_id, b.toc_id);
+    t.uid = b.train_uid || '';
+    t.origin = this.loc(b.sched_origin_stanox);
+    t.originDep = trustTimeToEpoch(b.origin_dep_timestamp, hint) || null;
+    if (!t.from && t.origin && t.origin.lat != null) {
+      // Park new trains at their origin until they report.
+      t.from = t.origin;
+      t.event = 'ACTIVATED';
+    }
+    t.lastSeen = Date.now();
+    this.changed.add(t.id);
+  }
+
+  onCancellation(b) {
+    if (this.trains.delete(b.train_id)) {
+      this.changed.delete(b.train_id);
+      this.removed.add(b.train_id);
+    }
+  }
+
+  onChangeOfIdentity(b) {
+    const t = this.trains.get(b.train_id);
+    if (!t || !b.revised_train_id) return;
+    this.trains.delete(b.train_id);
+    this.removed.add(b.train_id);
+    t.id = b.revised_train_id;
+    t.headcode = headcodeFromTrainId(t.id);
+    this.trains.set(t.id, t);
+    this.changed.add(t.id);
+  }
+
+  onMovement(b, hint) {
+    this.stats.movements++;
+    const t = this.getOrCreate(b.train_id, b.toc_id);
+    const actual = trustTimeToEpoch(b.actual_timestamp, hint) || Date.now();
+
+    // Ignore reports older than the one we already applied (replays, corrections out of order).
+    if (t.lastReportAt && actual < t.lastReportAt && !bool(b.correction_ind)) return;
+
+    const here = this.loc(b.loc_stanox);
+    const next = this.loc(b.next_report_stanox);
+    const runMins = Number(b.next_report_run_time) || 0;
+
+    if (b.toc_id && !t.toc) {
+      t.toc = b.toc_id;
+      t.tocName = this.tocNames[b.toc_id] || '';
+    }
+    t.status = b.variation_status || '';
+    t.variation = Number(b.timetable_variation) || 0;
+    if (t.status === 'EARLY') t.variation = -t.variation;
+    t.event = b.event_type || '';
+    t.platform = (b.platform || '').trim();
+    t.lastReportAt = actual;
+    t.lastSeen = Date.now();
+    t.terminated = bool(b.train_terminated);
+
+    if (here.lat != null) {
+      t.trail.push([here.lat, here.lon]);
+      if (t.trail.length > TRAIL_LENGTH) t.trail.shift();
+    }
+
+    if (t.event === 'DEPARTURE' && !t.terminated && next && next.lat != null && runMins > 0) {
+      t.from = here.lat != null ? here : t.from;
+      t.to = next;
+      t.departedAt = actual;
+      t.runTimeMs = runMins * 60 * 1000;
+    } else {
+      if (here.lat != null) t.from = here;
+      t.to = null;
+      t.departedAt = null;
+      t.runTimeMs = 0;
+    }
+    this.changed.add(t.id);
+  }
+
+  expire(now = Date.now()) {
+    for (const [id, t] of this.trains) {
+      const age = now - t.lastSeen;
+      if (age > STALE_AFTER_MS || (t.terminated && age > TERMINATED_LINGER_MS)) {
+        this.trains.delete(id);
+        this.changed.delete(id);
+        this.removed.add(id);
+      }
+    }
+  }
+
+  // Shape sent to browsers. Trains with no placeable location are left out.
+  serialise(t) {
+    if (!t.from || t.from.lat == null) return null;
+    const path = t.to && this.track ? this.track.route('stanox', t.from.stanox, t.to.stanox) : null;
+    return {
+      id: t.id,
+      hc: t.headcode,
+      cat: t.category,
+      toc: t.toc,
+      tocName: t.tocName,
+      status: t.status,
+      var: t.variation,
+      ev: t.event,
+      plat: t.platform,
+      origin: t.origin ? t.origin.name : null,
+      originDep: t.originDep,
+      from: { n: t.from.name, lat: t.from.lat, lon: t.from.lon },
+      to: t.to ? { n: t.to.name, lat: t.to.lat, lon: t.to.lon } : null,
+      dep: t.departedAt,
+      run: t.runTimeMs,
+      path,
+      last: t.lastReportAt,
+      term: t.terminated,
+      trail: t.trail,
+    };
+  }
+
+  snapshot() {
+    const out = [];
+    for (const t of this.trains.values()) {
+      const s = this.serialise(t);
+      if (s) out.push(s);
+    }
+    return out;
+  }
+
+  drainChanges() {
+    const trains = [];
+    for (const id of this.changed) {
+      const t = this.trains.get(id);
+      const s = t && this.serialise(t);
+      if (s) trains.push(s);
+    }
+    const removed = [...this.removed];
+    this.changed.clear();
+    this.removed.clear();
+    return { trains, removed };
+  }
+
+  summary() {
+    let placed = 0;
+    for (const t of this.trains.values()) if (t.from && t.from.lat != null) placed++;
+    return {
+      running: this.trains.size,
+      onMap: placed,
+      messages: this.stats.messages,
+      unknownLocations: this.stats.unknownLocations.size,
+    };
+  }
+}
+
+module.exports = { TrainStore };

@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>UK Train Tracker</title>
+  <link rel="stylesheet" href="/leaflet/leaflet.css">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div id="map"></div>
+
+  <aside id="panel">
+    <header>
+      <div class="title-row">
+        <h1>UK Train Tracker</h1>
+        <span id="mode" class="badge">Connecting…</span>
+      </div>
+      <p class="sub" id="summary">Waiting for data</p>
+    </header>
+
+    <section>
+      <input id="search" type="search" placeholder="Find a headcode, e.g. 1S12" autocomplete="off">
+    </section>
+
+    <section>
+      <h2>Show</h2>
+      <div class="chips" id="cats">
+        <label class="chip"><input type="checkbox" value="passenger" checked> Passenger</label>
+        <label class="chip"><input type="checkbox" value="freight" checked> Freight</label>
+        <label class="chip"><input type="checkbox" value="other" checked> Empty &amp; other</label>
+      </div>
+      <select id="toc"><option value="">All operators</option></select>
+    </section>
+
+    <section>
+      <h2>Punctuality</h2>
+      <ul class="legend">
+        <li><i style="--c: var(--ontime)"></i>On time or early</li>
+        <li><i style="--c: var(--late1)"></i>1–5 min late</li>
+        <li><i style="--c: var(--late2)"></i>6–15 min late</li>
+        <li><i style="--c: var(--late3)"></i>Over 15 min late</li>
+        <li><i style="--c: var(--offroute)"></i>Off route</li>
+      </ul>
+    </section>
+
+    <section id="details" hidden></section>
+
+    <footer>
+      Positions are estimated between TRUST reports.
+    </footer>
+  </aside>
+
+  <script src="/leaflet/leaflet.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

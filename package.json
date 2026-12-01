@@ -1,0 +1,27 @@
+{
+  "name": "uk-train-tracker",
+  "version": "0.1.0",
+  "description": "Live UK train map using Network Rail Train Movements (TRUST) from the Rail Data Marketplace",
+  "main": "server.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node server.js",
+    "demo": "node server.js --demo --speed=5",
+    "build-locations": "node scripts/build-locations.cjs",
+    "setup": "node scripts/setup-env.cjs",
+    "deploy": "wrangler deploy",
+    "cf-dev": "wrangler dev"
+  },
+  "engines": {
+    "node": ">=20.12"
+  },
+  "dependencies": {
+    "kafkajs": "^2.2.4",
+    "leaflet": "^1.9.4",
+    "proj4": "^2.12.1",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "wrangler": "^4.42.0"
+  }
+}
