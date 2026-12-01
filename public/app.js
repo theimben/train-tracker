@@ -293,9 +293,11 @@
         badge.className = 'badge ' + (msg.mode === 'live' ? 'live' : 'demo');
         badge.textContent = msg.mode === 'live' ? 'Live' : `Demo${msg.speed !== 1 ? ` · ${msg.speed}×` : ''}`;
         feed = msg.feed || 'trust';
-        const foot = document.querySelector('footer');
-        if (foot) {
-          foot.textContent = feed === 'darwin'
+        // Only the method line changes; the data credit is a licence
+        // condition and stays put.
+        const method = document.getElementById('method');
+        if (method) {
+          method.textContent = feed === 'darwin'
             ? 'Positions estimated from Darwin arrival and departure times.'
             : 'Positions are estimated between TRUST reports.';
         }

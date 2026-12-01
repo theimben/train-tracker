@@ -1,0 +1,31 @@
+[Unit]
+Description=UK Train Tracker
+Documentation=https://github.com/theimben/train-tracker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=traintracker
+Group=traintracker
+WorkingDirectory=/opt/train-tracker
+EnvironmentFile=/etc/train-tracker.env
+ExecStart=/usr/bin/node server.js
+Restart=always
+RestartSec=10
+# The feed drops out from time to time; keep trying rather than giving up.
+StartLimitIntervalSec=0
+
+# Heap stays near 100 MB in practice; this is headroom, not a target.
+Environment=NODE_OPTIONS=--max-old-space-size=1024
+Environment=NODE_ENV=production
+
+# Basic hardening: the app only needs to read its own folder and reach the network.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/train-tracker/data
+
+[Install]
+WantedBy=multi-user.target

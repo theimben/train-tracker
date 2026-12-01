@@ -1,64 +1,90 @@
-# Putting the train tracker on Cloudflare
+# Putting the train tracker online, for nothing
 
-The app runs as a **Cloudflare Container** with a small Worker in front. It has
-to be a container rather than a plain Worker because it holds a Kafka consumer
-open and keeps every running train in memory, and Workers only run per request.
+The app runs on a free Oracle Cloud VM. It needs a machine that stays on,
+because it holds a Kafka connection open and keeps every running train in
+memory, and Oracle's Always Free tier is the only remaining offer that gives
+you a permanently running machine with real memory at no cost.
 
-The container **sleeps when nobody is looking at the map** and wakes on the next
-request, so you only pay for the hours it is actually awake. A cold start takes
-a few seconds, and the map then fills over a minute or two as the feed replays.
+You need a card at sign-up for identity checking. Always Free resources are not
+charged for.
 
-## What you need once
+## 1. Make the VM
 
-1. **A Workers Paid plan.** Containers are not on the free plan. It is $5 a
-   month plus usage; see https://developers.cloudflare.com/containers/pricing/
-2. **This repo on GitHub**, which it already is.
+In the Oracle Cloud console:
 
-## First deploy
+1. **Compute > Instances > Create instance.**
+2. **Image:** Ubuntu 24.04. **Shape:** change it to **Ampere / VM.Standard.A1.Flex**,
+   and set 1 OCPU and 6 GB of memory. That sits inside Always Free and is far
+   more than this needs. Check the shape says **Always Free eligible**.
+3. Save the SSH key it offers - you need it to log in.
+4. Create it, and note the **public IP address**.
 
-1. In the Cloudflare dashboard, go to **Workers & Pages > Create > Import a
-   repository**, and pick this repo.
-2. Leave the build command empty. Set the **deploy command** to:
+If Oracle says the Arm capacity is full in your region, try again later or pick
+an AMD **VM.Standard.E2.1.Micro**, which is also Always Free but smaller. The
+app fits in either.
 
-       npx wrangler deploy
+## 2. Let traffic in
 
-   Cloudflare builds the Dockerfile for you, so you do not need Docker.
-3. Once it has deployed, add the marketplace credentials as **secrets** on the
-   Worker (Settings > Variables and Secrets > Add, type Secret). They are the
-   same values that are in your local `.env`:
+Two separate firewalls have to allow port 3000. The setup script does the one
+inside the VM; this is the other:
 
-       KAFKA_BROKERS
-       KAFKA_TOPIC
-       KAFKA_USERNAME
-       KAFKA_PASSWORD
-       KAFKA_GROUP_ID
-       KAFKA_SASL_MECHANISM     (plain)
-       KAFKA_FROM_BEGINNING     (true)
+1. In the console, open your instance, click its **subnet**, then its
+   **security list**.
+2. **Add ingress rule:** source `0.0.0.0/0`, IP protocol TCP, destination port
+   `3000`.
 
-   Never commit these - that is why `.env` is in `.gitignore`.
-4. Redeploy once after adding the secrets, then open the Worker's URL.
+## 3. Install the app
 
-## After that
+Log in over SSH and run:
 
-Every push to the default branch rebuilds and redeploys automatically.
+    curl -fsSL https://raw.githubusercontent.com/theimben/train-tracker/main/deploy/setup.sh | bash
+
+That installs Node, fetches this repo, creates a service that starts on boot
+and restarts if it crashes, opens the VM firewall, and sets up auto-updates.
+
+## 4. Add your credentials and start it
+
+    sudo nano /etc/train-tracker.env
+
+Fill in the seven values from your Rail Data Marketplace subscription, the same
+ones in your local `.env`. Then:
+
+    sudo systemctl start train-tracker
+    journalctl -u train-tracker -f
+
+Open `http://YOUR_IP:3000` and the trains should appear over a minute or two.
+
+## Deploying changes
+
+Nothing to do. The VM checks GitHub every five minutes and restarts itself when
+there is a new commit on `main`, so pushing is deploying.
+
+To force it immediately:
+
+    sudo /usr/local/bin/train-tracker-update
 
 ## Things worth knowing
 
-- **Run one copy.** The marketplace gives a single consumer group, so if this is
-  running in the cloud you should not also run `start-live.cmd` at home - the
-  two would split the trains between them.
-- **Sizing.** The container asks for the `basic` instance (1 GiB). Measured peak
-  memory with the whole network and a few thousand trains is about 680 MB, with
-  the Node heap capped at 400 MB in the Dockerfile.
-- **Cold starts.** The Worker waits up to 30 seconds for the container to answer
-  on `/health`, then forwards the request. The map itself fills in afterwards.
-- **Secrets live on the Worker**, and the Worker passes them into the container
-  at startup. They are not baked into the image.
-- **Where things are:** `worker/index.js` is the Worker, `Dockerfile` builds the
-  container, `wrangler.jsonc` ties them together, and the app itself is
-  unchanged - `server.js`, `src/`, `public/` and `data/`.
+- **Run one copy.** The marketplace gives a single consumer group, so once this
+  is running on the VM, don't also run `start-live.cmd` at home. The two would
+  split the trains between them.
+- **It is public.** Anyone with the address can open it, and there is no login.
+- **Attribution is a licence condition.** The map credits National Rail
+  Enquiries and Network Rail in the panel. National Rail asks for the credit to
+  follow their brand guidelines, which for a public site may mean the official
+  "Powered by National Rail Enquiries" logo rather than plain text. Worth
+  checking before you share the address widely.
+- **Oracle reclaims idle VMs.** That applies to machines under about 20% use
+  over seven days. This app is busy continuously, so it should not be at risk,
+  but it is worth knowing why a free VM might disappear.
+- **Memory.** Measured peak is about 680 MB with the whole network and a few
+  thousand trains, against 6 GB on the VM.
+- **Logs:** `journalctl -u train-tracker -f`. **Restart:**
+  `sudo systemctl restart train-tracker`.
 
-## Running it locally still works
+## Putting it behind a proper address
 
-`npm run demo` for simulated trains, or `start-live.cmd` on Windows for the live
-feed. Nothing about the Cloudflare setup changes that.
+Optional, and free if you already have a domain on Cloudflare: point a subdomain
+at the VM's IP with the orange cloud on, and you get HTTPS and the real IP
+hidden. You would then also want to restrict port 3000 to Cloudflare's
+addresses rather than the whole internet.

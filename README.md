@@ -117,10 +117,12 @@ straight line, as before.
 2. **Add the Train Describer (TD) feed** for one area (e.g. London) to get berth-by-berth movement.
 4. **Hosting** is set up - see [DEPLOY.md](DEPLOY.md).
 
-## Running it on Cloudflare
+## Running it online
 
-See [DEPLOY.md](DEPLOY.md). The app runs as a Cloudflare Container with a Worker
-in front, sleeping when nobody is watching and waking on the next request.
+See [DEPLOY.md](DEPLOY.md). It runs on a free Oracle Cloud VM, as a service that
+starts on boot and updates itself when you push to this repo. There are notes on
+the Cloudflare Containers route in [docs/cloudflare.md](docs/cloudflare.md),
+which needs a paid plan.
 
 ## A note on the .cmd and .cjs files
 
