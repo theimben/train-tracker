@@ -119,7 +119,16 @@ if command -v firewall-cmd >/dev/null && sudo firewall-cmd --state >/dev/null 2>
 elif sudo iptables -C INPUT -p tcp --dport 3000 -j ACCEPT 2>/dev/null; then
   echo "iptables rule already present"
 else
-  sudo iptables -I INPUT 6 -p tcp --dport 3000 -m state --state NEW -j ACCEPT
+  # Insert above the catch-all REJECT/DROP that Oracle's images end the INPUT
+  # chain with. Appending, or guessing a fixed position, puts the rule below it
+  # where it never matches - the symptom is "No route to host" from outside.
+  POS=$(sudo iptables -L INPUT -n --line-numbers \
+        | awk '$2=="REJECT" || $2=="DROP" {print $1; exit}')
+  if [ -n "$POS" ]; then
+    sudo iptables -I INPUT "$POS" -p tcp --dport 3000 -m state --state NEW -j ACCEPT
+  else
+    sudo iptables -A INPUT -p tcp --dport 3000 -m state --state NEW -j ACCEPT
+  fi
   if [ "$PKG" = apt ]; then
     sudo DEBIAN_FRONTEND=noninteractive apt-get install -y iptables-persistent || true
     sudo netfilter-persistent save || true
