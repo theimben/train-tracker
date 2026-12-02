@@ -15,11 +15,14 @@
 
 const { Kafka, logLevel } = require('kafkajs');
 
-// A feed's own settings first, then the plain unprefixed ones. The four that
-// identify a subscription never fall back: silently borrowing the other
-// feed's username would fail as a baffling authentication error rather than
-// as "you forgot TRUST_KAFKA_USERNAME".
-const OWN = new Set(['TOPIC', 'USERNAME', 'PASSWORD', 'GROUP_ID']);
+// A feed's own settings first, then the plain unprefixed ones.
+//
+// The marketplace issues one consumer key per account and uses it for every
+// product, so the username and password are shared and are happy to fall
+// back. The topic and the consumer group are per subscription, and borrowing
+// the other feed's would be wrong rather than merely unauthenticated, so
+// those two never fall back - a missing one is reported by name.
+const OWN = new Set(['TOPIC', 'GROUP_ID']);
 function setting(prefix, name) {
   if (prefix && OWN.has(name)) return process.env[`${prefix}KAFKA_${name}`] ?? '';
   return process.env[`${prefix}KAFKA_${name}`] ?? process.env[`KAFKA_${name}`] ?? '';
