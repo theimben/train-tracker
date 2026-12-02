@@ -13,7 +13,8 @@ charged for.
 In the Oracle Cloud console:
 
 1. **Compute > Instances > Create instance.**
-2. **Image:** Ubuntu 24.04. **Shape:** change it to **Ampere / VM.Standard.A1.Flex**,
+2. **Image:** Ubuntu 24.04 or Oracle Linux - the install script handles both.
+   **Shape:** change it to **Ampere / VM.Standard.A1.Flex**,
    and set 1 OCPU and 6 GB of memory. That sits inside Always Free and is far
    more than this needs. Check the shape says **Always Free eligible**.
 3. Save the SSH key it offers - you need it to log in.
@@ -35,7 +36,12 @@ inside the VM; this is the other:
 
 ## 3. Install the app
 
-Log in over SSH and run:
+Log in over SSH. The username depends on the image: **`ubuntu`** for Ubuntu,
+**`opc`** for Oracle Linux. If one is refused, try the other.
+
+    ssh -i path\to\your-key.key ubuntu@YOUR_IP
+
+Then run:
 
     curl -fsSL https://raw.githubusercontent.com/theimben/train-tracker/main/deploy/setup.sh | bash
 

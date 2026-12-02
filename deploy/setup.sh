@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# First-time setup for the train tracker on a fresh Oracle Cloud VM
-# (Ubuntu, Arm or x86). Run it once, as a user with sudo:
+# First-time setup for the train tracker on a fresh Oracle Cloud VM.
+# Works on Ubuntu/Debian and on Oracle Linux/RHEL, Arm or x86.
+# Run it once, as a user with sudo:
 #
 #   curl -fsSL https://raw.githubusercontent.com/theimben/train-tracker/main/deploy/setup.sh | bash
 #
@@ -15,12 +16,34 @@ SERVICE=train-tracker
 
 say() { printf '\n== %s\n' "$1"; }
 
-say "Installing Node.js 22 and git"
-if ! command -v node >/dev/null || [ "$(node -p 'process.versions.node.split(".")[0]')" -lt 20 ]; then
-  curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
-  sudo apt-get install -y nodejs
+say "Working out which Linux this is"
+if command -v apt-get >/dev/null; then
+  PKG=apt
+elif command -v dnf >/dev/null; then
+  PKG=dnf
+elif command -v yum >/dev/null; then
+  PKG=yum
+else
+  echo "Unsupported Linux: no apt, dnf or yum found." >&2
+  exit 1
 fi
-sudo apt-get install -y git
+echo "using $PKG"
+
+say "Installing Node.js 22 and git"
+needs_node=1
+if command -v node >/dev/null && [ "$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)" -ge 20 ]; then
+  needs_node=0
+fi
+case "$PKG" in
+  apt)
+    [ "$needs_node" = 1 ] && { curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -; sudo apt-get install -y nodejs; }
+    sudo apt-get install -y git
+    ;;
+  dnf|yum)
+    [ "$needs_node" = 1 ] && { curl -fsSL https://rpm.nodesource.com/setup_22.x | sudo -E bash -; sudo "$PKG" install -y nodejs; }
+    sudo "$PKG" install -y git
+    ;;
+esac
 node --version
 
 say "Creating the service user"
@@ -64,14 +87,25 @@ sudo systemctl daemon-reload
 sudo systemctl enable "$SERVICE"
 
 say "Opening port 3000 in the VM firewall"
-# Oracle's Ubuntu images drop everything except SSH, so this rule is needed as
-# well as an ingress rule in the Oracle console (see DEPLOY.md).
-if sudo iptables -C INPUT -p tcp --dport 3000 -j ACCEPT 2>/dev/null; then
-  echo "rule already present"
+# Oracle's images drop everything except SSH, so this is needed as well as the
+# ingress rule in the Oracle console (see DEPLOY.md). Oracle Linux uses
+# firewalld; Ubuntu images use plain iptables.
+if command -v firewall-cmd >/dev/null && sudo firewall-cmd --state >/dev/null 2>&1; then
+  sudo firewall-cmd --permanent --add-port=3000/tcp
+  sudo firewall-cmd --reload
+  echo "opened via firewalld"
+elif sudo iptables -C INPUT -p tcp --dport 3000 -j ACCEPT 2>/dev/null; then
+  echo "iptables rule already present"
 else
   sudo iptables -I INPUT 6 -p tcp --dport 3000 -m state --state NEW -j ACCEPT
-  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y iptables-persistent || true
-  sudo netfilter-persistent save || true
+  if [ "$PKG" = apt ]; then
+    sudo DEBIAN_FRONTEND=noninteractive apt-get install -y iptables-persistent || true
+    sudo netfilter-persistent save || true
+  else
+    sudo "$PKG" install -y iptables-services || true
+    sudo service iptables save 2>/dev/null || sudo iptables-save | sudo tee /etc/sysconfig/iptables >/dev/null || true
+  fi
+  echo "opened via iptables"
 fi
 
 say "Installing the auto-update timer"
