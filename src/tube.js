@@ -1,0 +1,296 @@
+// London Underground, DLR, Elizabeth line and Overground, from TfL's free
+// Unified API.
+//
+// None of this is in Darwin or Train Movements: Underground trains do not
+// report to Network Rail. TfL publishes arrival PREDICTIONS rather than
+// positions - for every train, how many seconds until it reaches each of the
+// stations ahead of it - plus a plain-English currentLocation such as
+// "Between Oxford Circus and Bond Street". Position is worked out from those
+// two together, which is the same model the National Rail feeds use, but it
+// is an estimate built on an estimate and tunnels are guesswork.
+//
+// One request returns every train on every line, so polling is cheap.
+
+const fs = require('fs');
+const path = require('path');
+
+const FILE = path.join(__dirname, '..', 'data', 'tube.json');
+// Underground only. The endpoint takes a single mode, not a list.
+//
+// DLR is left out because it publishes no vehicle id, so its predictions
+// cannot be grouped into individual trains. The Elizabeth line and the
+// Overground are left out for the opposite reason: they are National Rail
+// services, so Darwin already carries them with real delay figures, calling
+// patterns and platforms, which is better than anything inferred from
+// arrival predictions. All of them still appear as lines on the map.
+const MODES = ['tube'];
+const url = mode => `https://api.tfl.gov.uk/Mode/${mode}/Arrivals?count=-1`;
+const STALE_AFTER_MS = 10 * 60 * 1000;   // predictions stop: assume it has gone
+const TRAIL_LENGTH = 8;
+
+// "Oxford Circus Underground Station" and "Oxford Circus" are the same place.
+const norm = s => String(s || '')
+  .replace(/\s*\((?:H&C|Circle|District|Bakerloo|Central|Northern|Jubilee)[^)]*\)/gi, '')
+  .replace(/\s+(?:Underground|DLR|Rail|Overground|Elizabeth line)\s+Station$/i, '')
+  .replace(/\s+Station$/i, '')
+  .replace(/[^a-z0-9]/gi, '')
+  .toLowerCase();
+
+const display = s => String(s || '')
+  .replace(/\s+(?:Underground|DLR|Rail|Overground)\s+Station$/i, '')
+  .replace(/\s+Station$/i, '')
+  .trim();
+
+class TubeStore {
+  constructor({ tag = 'U', src = 'tube' } = {}) {
+    this.tag = tag;
+    this.src = src;
+    this.trains = new Map();      // lineId|vehicleId -> state
+    this.byName = new Map();      // normalised station name -> { name, lat, lon }
+    this.lines = [];
+    this.ok = false;
+    this.stats = { polls: 0, predictions: 0, failures: 0, unplaced: 0 };
+    try {
+      const doc = JSON.parse(fs.readFileSync(FILE, 'utf8'));
+      this.lines = doc.lines || [];
+      for (const s of Object.values(doc.stations || {})) {
+        const k = norm(s.name);
+        // "Oxford Circus Underground Station" reads badly in a panel.
+        if (k && !this.byName.has(k)) {
+          this.byName.set(k, { ...s, name: display(s.name) });
+        }
+      }
+      this.colours = Object.fromEntries(this.lines.map(l => [l.id, l.colour]));
+      this.names = Object.fromEntries(this.lines.map(l => [l.id, l.name]));
+      this.ok = this.byName.size > 0;
+    } catch { /* no tube data: the feature is simply off */ }
+  }
+
+  // The tube lines in the same shape as the National Rail ones, for the
+  // sidebar. Drawn from TfL's own geometry and in TfL's own colours.
+  lineDefs() {
+    return this.lines.map(l => ({
+      id: `tfl-${l.id}`,
+      name: l.mode === 'tube' ? `${l.name} line` : l.name,
+      colour: l.colour,
+      between: '',
+      places: l.places || [],
+      stops: (l.places || []).length,
+      approx: false,
+      paths: l.paths,
+    }));
+  }
+
+  place(name) {
+    return this.byName.get(norm(name)) || null;
+  }
+
+  // TfL writes this in a handful of shapes. Anything unrecognised just means
+  // we fall back to the next station.
+  parseLocation(text) {
+    const t = String(text || '').trim();
+    let m = /^Between\s+(.+?)\s+and\s+(.+?)\.?$/i.exec(t);
+    if (m) return { from: m[1], to: m[2] };
+    // "At Platform", "At Platform 3" - sitting at the station it is next due
+    // at, which the prediction names separately.
+    if (/^At\s+Platform\b/i.test(t)) return { atNext: true };
+    m = /^(?:At|Approaching|Arrived at|Departing|Departed|Left|Leaving|Now at)\s+(.+?)(?:\s+Platform.*)?\.?$/i.exec(t);
+    if (m) return { at: m[1] };
+    return {};
+  }
+
+  async poll(log = console) {
+    if (!this.ok) return;
+    const all = [];
+    let failed = 0;
+    for (const mode of MODES) {
+      try {
+        const r = await fetch(url(mode), { signal: AbortSignal.timeout(20000) });
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const rows = await r.json();
+        if (Array.isArray(rows)) all.push(...rows);
+      } catch (e) {
+        failed++;
+        this.stats.failures++;
+        // One missed poll is nothing: the trains carry on along their last
+        // prediction and the next poll corrects them.
+        if (this.stats.failures % 10 === 1) log.error(`TfL ${mode}: ${e.message}`);
+      }
+    }
+    if (failed === MODES.length || !all.length) return;
+    this.stats.polls++;
+    this.stats.predictions = all.length;
+    this.ingest(all);
+  }
+
+  ingest(rows, now = Date.now()) {
+    // One train has a prediction per station ahead of it; the nearest one is
+    // where it is going next.
+    const best = new Map();
+    for (const r of rows) {
+      const vid = String(r.vehicleId || '').trim();
+      if (!vid || vid === '0' || vid === '000') continue;   // not an identifiable train
+      const key = `${r.lineId}|${vid}`;
+      // The per-mode endpoint leaves out timeToStation and gives only
+      // expectedArrival, so work the seconds out here either way.
+      const secs = Number.isFinite(Number(r.timeToStation))
+        ? Number(r.timeToStation)
+        : (Date.parse(r.expectedArrival) - now) / 1000;
+      if (!Number.isFinite(secs) || secs < 0 || secs > 3600) continue;
+      const cur = best.get(key);
+      if (!cur || secs < cur._secs) { r._secs = secs; best.set(key, r); }
+    }
+
+    for (const [key, r] of best) {
+      const loc = this.parseLocation(r.currentLocation);
+      const toPlace = this.place(r.stationName);
+      let fromPlace = null;
+      let standing = false;
+
+      if (loc.from) fromPlace = this.place(loc.from);
+      if (loc.atNext && toPlace) { fromPlace = toPlace; standing = true; }
+      if (loc.at) {
+        const here = this.place(loc.at);
+        if (here) {
+          fromPlace = here;
+          // At the station it is about to arrive at: it is sitting there.
+          standing = norm(loc.at) === norm(r.stationName);
+        }
+      }
+      if (!fromPlace && !toPlace) { this.stats.unplaced++; continue; }
+
+      const prev = this.trains.get(key);
+      const eta = now + r._secs * 1000;
+      const legId = `${fromPlace ? fromPlace.name : '?'}>${toPlace ? toPlace.name : '?'}`;
+      let dep = now;
+      if (prev && prev.legId === legId && prev.dep) dep = prev.dep;   // same leg: keep it moving
+
+      const t = {
+        key,
+        line: r.lineId,
+        vehicle: String(r.vehicleId),
+        from: standing || !fromPlace ? (toPlace || fromPlace) : fromPlace,
+        to: standing || !fromPlace ? null : toPlace,
+        dest: r.destinationName || r.towards || '',
+        towards: r.towards || '',
+        plat: r.platformName || '',
+        next: r.stationName || '',
+        eta,
+        dep,
+        legId,
+        where: r.currentLocation || '',
+        lastSeen: now,
+        trail: prev ? prev.trail : [],
+        dirty: true,
+      };
+      const p = t.from;
+      if (p) {
+        const last = t.trail[t.trail.length - 1];
+        if (!last || last[0] !== p.lat || last[1] !== p.lon) {
+          t.trail.push([p.lat, p.lon]);
+          if (t.trail.length > TRAIL_LENGTH) t.trail.shift();
+        }
+      }
+      this.trains.set(key, t);
+    }
+  }
+
+  payload(t) {
+    if (!t.dirty && t._ser) return t._ser;
+    if (!t.from || t.from.lat == null) { t._ser = null; t.dirty = false; return null; }
+    const run = t.to ? Math.max(15000, t.eta - t.dep) : 0;
+    t._ser = {
+      id: `${this.tag}:${t.key}`,
+      src: this.src,
+      uid: '',
+      hc: t.vehicle,
+      cat: 'passenger',
+      toc: t.line,
+      tocName: this.names[t.line] || t.line,
+      // TfL publishes no punctuality for these, so they are drawn in their
+      // own line's colour rather than pretending to a delay figure.
+      colour: this.colours[t.line] || '#555',
+      nodelay: true,
+      status: 'ON TIME',
+      var: 0,
+      ev: t.to ? 'MOVING' : 'AT STATION',
+      plat: t.plat,
+      origin: null,
+      originDep: null,
+      from: { n: t.from.name, lat: t.from.lat, lon: t.from.lon },
+      to: t.to ? { n: t.to.name, lat: t.to.lat, lon: t.to.lon } : null,
+      dep: t.to ? t.dep : null,
+      run,
+      path: null,
+      legId: t.legId,
+      last: t.lastSeen,
+      term: false,
+      trail: t.trail,
+      where: t.where,
+      dest: t.dest,
+      next: t.next,
+    };
+    t.dirty = false;
+    return t._ser;
+  }
+
+  snapshot() {
+    const out = [];
+    for (const t of this.trains.values()) {
+      const s = this.payload(t);
+      if (s) out.push(s);
+    }
+    return out;
+  }
+
+  detail(key) {
+    const t = this.trains.get(key);
+    if (!t) return null;
+    return {
+      feed: this.src,
+      id: `${this.tag}:${t.key}`,
+      hc: t.vehicle,
+      uid: '',
+      toc: t.line,
+      tocName: this.names[t.line] || t.line,
+      colour: this.colours[t.line] || '#555',
+      cat: 'passenger',
+      nodelay: true,
+      status: 'ON TIME',
+      var: 0,
+      terminated: false,
+      origin: null,
+      destination: t.dest ? { name: t.dest, sched: null, est: null } : null,
+      position: {
+        from: t.from ? { n: t.from.name, lat: t.from.lat, lon: t.from.lon } : null,
+        to: t.to ? { n: t.to.name, lat: t.to.lat, lon: t.to.lon } : null,
+        plat: t.plat, dep: t.dep, run: Math.max(15000, t.eta - t.dep),
+      },
+      where: t.where,
+      next: t.next,
+      eta: t.eta,
+      lastSeen: t.lastSeen,
+      calls: [],
+    };
+  }
+
+  expire(now = Date.now()) {
+    for (const [k, t] of this.trains) {
+      if (now - t.lastSeen > STALE_AFTER_MS) this.trains.delete(k);
+    }
+  }
+
+  summary() {
+    const cats = {};
+    for (const t of this.trains.values()) if (this.payload(t)) cats.passenger = (cats.passenger || 0) + 1;
+    return {
+      running: this.trains.size,
+      onMap: cats.passenger || 0,
+      messages: this.stats.predictions,
+      unknownLocations: this.stats.unplaced,
+      cats,
+    };
+  }
+}
+
+module.exports = { TubeStore };

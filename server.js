@@ -21,6 +21,7 @@ const darwin = require('./src/darwin');
 const { loadLocations, loadTocNames, loadDarwinTocNames } = require('./src/locations');
 const { TrackNetwork } = require('./src/track');
 const { Lines } = require('./src/lines');
+const { TubeStore } = require('./src/tube');
 
 try { process.loadEnvFile(path.join(__dirname, '.env')); } catch { /* no .env – fine in demo mode */ }
 
@@ -103,6 +104,23 @@ if (DEMO) {
       : new TrainStore({ locations: places, tocNames: loadTocNames(), track, tag: 'T', src: 'trust' });
   }
 }
+// London Underground, from TfL's own API. Not a Kafka feed and nothing to do
+// with the marketplace: Underground trains do not report to Network Rail at
+// all. Off in demo mode, and with TUBE=off.
+const TUBE_MS = 30000;
+if (!DEMO && (process.env.TUBE || '').toLowerCase() !== 'off') {
+  const tube = new TubeStore({ tag: 'U', src: 'tube' });
+  if (tube.ok) {
+    stores.tube = tube;
+    log.info(`Loaded ${tube.lines.length} TfL lines and ${tube.byName.size} stations`);
+    const tick = () => tube.poll(log).catch(e => log.error('TfL poll:', e.message));
+    tick();
+    setInterval(tick, TUBE_MS);
+  } else {
+    log.info('No data/tube.json - run scripts/build-tube.cjs to add the Underground.');
+  }
+}
+
 const storeList = () => Object.values(stores);
 
 // Both feeds describe the same passenger trains, so one of them has to give
@@ -136,6 +154,9 @@ function mergedTrains() {
       out.set(s.id, s);
     }
   }
+  // Nothing to de-duplicate against: the Underground is its own network and
+  // appears in neither of the other two feeds.
+  if (stores.tube) for (const s of stores.tube.snapshot()) out.set(s.id, s);
   return out;
 }
 
@@ -232,13 +253,17 @@ const server = http.createServer((req, res) => {
     const sep = tagged.indexOf(':');
     const tag = sep > 0 ? tagged.slice(0, sep) : '';
     const bare = sep > 0 ? tagged.slice(sep + 1) : tagged;
-    const st = tag === 'D' ? stores.darwin : tag === 'T' ? stores.trust : (stores.darwin || stores.trust);
+    const st = tag === 'D' ? stores.darwin : tag === 'T' ? stores.trust
+      : tag === 'U' ? stores.tube : (stores.darwin || stores.trust);
     const d = st && st.detail ? st.detail(bare) : null;
     res.writeHead(d ? 200 : 404, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify(d || { error: 'not found' }));
   }
   if (p === '/api/lines') {
-    const out = getLines().all();
+    // all() hands back its cached array, so copy it before adding to it or
+    // the tube lines pile up again on every request.
+    const out = [...getLines().all()];
+    if (stores.tube) out.push(...stores.tube.lineDefs());
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=3600' });
     return res.end(JSON.stringify(out));
   }

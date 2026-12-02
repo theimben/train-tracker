@@ -55,6 +55,9 @@
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   function colourFor(t) {
+    // The Underground has no delay figures, so those trains carry their
+    // line's own colour rather than a punctuality one.
+    if (t.colour) return t.colour;
     if (t.status === 'OFF ROUTE') return COLORS.offroute;
     if (t.var <= 0) return COLORS.ontime;
     if (t.var <= 5) return COLORS.late1;
@@ -63,6 +66,7 @@
   }
 
   function statusText(t) {
+    if (t.nodelay) return 'No delay data';
     if (t.status === 'OFF ROUTE') return 'Off route';
     if (t.var > 0) return `${t.var} min late`;
     if (t.var < 0) return `${-t.var} min early`;
@@ -313,7 +317,7 @@
     if (id && selectedLine) {
       selectedLine = null;
       clearTimeout(lineTimer);
-      for (const o of lineObjs.values()) o.poly.setStyle({ weight: 3, opacity: 0.8 });
+      for (const lid of lineObjs.keys()) styleLine(lid, null);
     }
     if (!id || !trains.has(id)) {
       selectionLayer.clearLayers();
@@ -587,17 +591,30 @@
 
   // Pushed behind every train, both for drawing and for hit testing.
   function showLine(o) {
-    lineLayer.addLayer(o.poly);
-    lineLayer.addLayer(o.hit);
-    o.poly.bringToBack();
-    o.hit.bringToBack();
+    for (const p of o.polys) { lineLayer.addLayer(p); p.bringToBack(); }
+    for (const h of o.hits) { lineLayer.addLayer(h); h.bringToBack(); }
+  }
+
+  // weight/opacity for a line: selected, hovered (false) or plain (null).
+  function styleLine(id, selected) {
+    const o = lineObjs.get(id);
+    if (!o) return;
+    const style = selected === true ? { weight: 6, opacity: 1 }
+      : selected === false ? { weight: 6, opacity: 1 }
+        : { weight: 3, opacity: 0.8 };
+    for (const p of o.polys) p.setStyle(style);
   }
 
   function setLine(id, on) {
     const o = lineObjs.get(id);
     if (!o) return;
     if (on) { showLine(o); shownLines.add(id); }
-    else { lineLayer.removeLayer(o.poly); lineLayer.removeLayer(o.hit); shownLines.delete(id); }
+    else {
+      for (const p of o.polys) lineLayer.removeLayer(p);
+      for (const h of o.hits) lineLayer.removeLayer(h);
+      shownLines.delete(id);
+      if (selectedLine === id) selectLine(null);
+    }
   }
 
   // Applies to the lines currently listed, so filtering then pressing All
@@ -683,9 +700,7 @@
   function selectLine(id) {
     if (selectedId) select(null);
     selectedLine = id;
-    for (const [lid, o] of lineObjs) {
-      o.poly.setStyle({ weight: lid === id ? 6 : 3, opacity: lid === id ? 1 : 0.8 });
-    }
+    for (const lid of lineObjs.keys()) styleLine(lid, lid === id ? true : null);
     clearTimeout(lineTimer);
     lineSig = null;
     if (!id) { trainPanel.hidden = true; return; }
@@ -741,7 +756,7 @@
       </div>
       <div class="d-toc">${esc(d.between)}</div>
       <div class="d-pills">
-        <span class="pill" style="--c:${esc(d.colour)}">${Math.round(d.metres / 1609.344)} miles</span>
+        ${d.metres ? `<span class="pill" style="--c:${esc(d.colour)}">${Math.round(d.metres / 1609.344)} miles</span>` : ''}
         <span class="pill ghost">${list.length} train${list.length === 1 ? '' : 's'}</span>
         ${onTimePct !== null ? `<span class="pill" style="--c:${
           onTimePct >= 90 ? 'var(--ontime)' : onTimePct >= 70 ? 'var(--late1)' : 'var(--late2)'
@@ -751,9 +766,9 @@
 
       <h3>The line</h3>
       <div class="d-od">
-        <span class="t">Length</span><span>${Math.round(d.metres / 1609.344)} miles
-          (${Math.round(d.metres / 1000)} km) end to end</span>
-        <span class="t">Via</span><span>${d.stops} principal station${d.stops === 1 ? '' : 's'}</span>
+        ${d.metres ? `<span class="t">Length</span><span>${Math.round(d.metres / 1609.344)} miles
+          (${Math.round(d.metres / 1000)} km) end to end</span>` : ''}
+        <span class="t">Via</span><span>${d.stops} ${d.metres ? 'principal ' : ''}station${d.stops === 1 ? '' : 's'}</span>
         ${list.length ? `<span class="t">Punctual</span><span>${
           list.length - late.length} of ${list.length}${early.length ? `, ${early.length} running early` : ''}</span>` : ''}
         ${late.length ? `<span class="t">Delays</span><span>${late.length} late, ${
@@ -824,21 +839,31 @@
     });
 
     for (const d of defs) {
-      const poly = L.polyline(d.path, {
-        color: d.colour, weight: 3, opacity: 0.8,
-        dashArray: d.approx ? '8 6' : null, interactive: false,
-      });
-      // Leaflet's hit tolerance on a canvas line is half its width, so a 3px
-      // line is about 1.5px to aim at. An invisible fat line underneath gives
-      // the pointer something to catch.
-      const hit = L.polyline(d.path, { color: d.colour, weight: 14, opacity: 0, interactive: true });
-      hit.bindTooltip(
-        `${esc(d.name)}${d.between ? `<br><span class="tip-sub">${esc(d.between)}</span>` : ''}`,
-        { sticky: true, className: 'line-tip', direction: 'top', offset: [0, -4] });
-      hit.on('mouseover', () => { if (selectedLine !== d.id) poly.setStyle({ weight: 6, opacity: 1 }); });
-      hit.on('mouseout', () => { if (selectedLine !== d.id) poly.setStyle({ weight: 3, opacity: 0.8 }); });
-      hit.on('click', () => { layerClickAt = performance.now(); selectLine(d.id); });
-      lineObjs.set(d.id, { def: d, poly, hit });
+      // A line can be several separate stretches - branches, or a tube line
+      // drawn as a handful of pieces - so each gets its own polyline.
+      const parts = d.paths && d.paths.length ? d.paths : [d.path];
+      const polys = [], hits = [];
+      for (const pts of parts) {
+        if (!pts || pts.length < 2) continue;
+        const poly = L.polyline(pts, {
+          color: d.colour, weight: 3, opacity: 0.8,
+          dashArray: d.approx ? '8 6' : null, interactive: false,
+        });
+        // Leaflet's hit tolerance on a canvas line is half its width, so a
+        // 3px line is about 1.5px to aim at. An invisible fat line
+        // underneath gives the pointer something to catch.
+        const hit = L.polyline(pts, { color: d.colour, weight: 14, opacity: 0, interactive: true });
+        hit.bindTooltip(
+          `${esc(d.name)}${d.between ? `<br><span class="tip-sub">${esc(d.between)}</span>` : ''}`,
+          { sticky: true, className: 'line-tip', direction: 'top', offset: [0, -4] });
+        hit.on('mouseover', () => { if (selectedLine !== d.id) styleLine(d.id, false); });
+        hit.on('mouseout', () => { if (selectedLine !== d.id) styleLine(d.id, null); });
+        hit.on('click', () => { layerClickAt = performance.now(); selectLine(d.id); });
+        polys.push(poly);
+        hits.push(hit);
+      }
+      if (!polys.length) continue;
+      lineObjs.set(d.id, { def: d, polys, hits });
       if (shownLines.has(d.id)) showLine(lineObjs.get(d.id));
     }
 
