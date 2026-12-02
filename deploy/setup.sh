@@ -142,7 +142,11 @@ fi
 say "Installing the auto-update timer"
 sudo cp "$DIR/deploy/update.sh" /usr/local/bin/train-tracker-update
 sudo chmod +x /usr/local/bin/train-tracker-update
-echo "*/5 * * * * root /usr/local/bin/train-tracker-update >/dev/null 2>&1" | sudo tee /etc/cron.d/train-tracker >/dev/null
+# Send its output to the journal rather than /dev/null: a silent updater
+# that has been failing since install looks exactly like one that works.
+echo "*/5 * * * * root /usr/local/bin/train-tracker-update 2>&1 | logger -t train-tracker" \
+  | sudo tee /etc/cron.d/train-tracker >/dev/null
+sudo git config --global --add safe.directory "$DIR" 2>/dev/null || true
 
 cat <<'DONE'
 
