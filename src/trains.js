@@ -15,7 +15,11 @@ const TERMINATED_LINGER_MS = 3 * 60 * 1000; // keep finished trains briefly
 const TRAIL_LENGTH = 12;
 
 class TrainStore {
-  constructor({ locations, tocNames = {}, track = null }) {
+  constructor({ locations, tocNames = {}, track = null, tag = 'T', src = 'trust' }) {
+    // Ids carry the feed they came from, so two feeds can share one map
+    // without colliding and the browser can ask the right store for detail.
+    this.tag = tag;
+    this.src = src;
     this.locations = locations; // Map stanox -> { name, lat, lon }
     this.tocNames = tocNames;
     this.track = track;         // optional TrackNetwork, for following the rails
@@ -172,7 +176,10 @@ class TrainStore {
     if (!t.from || t.from.lat == null) return null;
     const path = t.to && this.track ? this.track.route('stanox', t.from.stanox, t.to.stanox) : null;
     return {
-      id: t.id,
+      id: `${this.tag}:${t.id}`,
+      src: this.src,
+      // The schedule UID is how the two feeds recognise the same train.
+      uid: t.uid || '',
       hc: t.headcode,
       cat: t.category,
       toc: t.toc,
@@ -205,10 +212,10 @@ class TrainStore {
     if (!t) return null;
     const s = this.serialise(t);
     return {
-      feed: 'trust',
-      id: t.id,
+      feed: this.src,
+      id: `${this.tag}:${t.id}`,
       hc: t.headcode,
-      uid: '',
+      uid: t.uid || '',
       toc: t.toc,
       tocName: t.tocName,
       cat: t.category,

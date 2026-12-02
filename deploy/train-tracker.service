@@ -17,7 +17,8 @@ RestartSec=10
 StartLimitIntervalSec=0
 
 # Heap stays near 100 MB in practice; this is headroom, not a target.
-Environment=NODE_OPTIONS=--max-old-space-size=1024
+# Two feeds together hold roughly twice the trains, so give it headroom.
+Environment=NODE_OPTIONS=--max-old-space-size=2048
 Environment=NODE_ENV=production
 
 # Basic hardening: the app only needs to read its own folder and reach the network.

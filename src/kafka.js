@@ -1,32 +1,58 @@
-// Kafka consumer for the Rail Data Marketplace "Network Rail Train Movements" product.
+// Kafka consumers for the Rail Data Marketplace feeds.
 //
-// Your RDM subscription page gives you: bootstrap server(s), topic, consumer
-// username, consumer password and consumer group. Put them in .env.
-// RDM gives one consumer group per subscription: if you run two copies of this
-// server with the same group, Kafka splits the partitions between them and each
-// map only sees part of the network.
+// Your RDM subscription page gives you, per product: bootstrap server(s),
+// topic, consumer username, consumer password and consumer group.
+//
+// Two products can run at once - Darwin for passenger forecasts, Network Rail
+// Train Movements for everything that actually moves, freight included - so
+// each feed's settings carry a prefix: DARWIN_KAFKA_* and TRUST_KAFKA_*.
+// Unprefixed KAFKA_* is still read as a fallback, which is what a single-feed
+// setup already has.
+//
+// RDM gives one consumer group per subscription: run two copies of this
+// server with the same group and Kafka splits the partitions between them,
+// so each map only sees part of the network.
 
 const { Kafka, logLevel } = require('kafkajs');
 
-function required(name) {
-  const v = process.env[name];
-  if (!v) throw new Error(`Missing ${name} in .env (see .env.example), or run "npm run demo"`);
+// A feed's own settings first, then the plain unprefixed ones. The four that
+// identify a subscription never fall back: silently borrowing the other
+// feed's username would fail as a baffling authentication error rather than
+// as "you forgot TRUST_KAFKA_USERNAME".
+const OWN = new Set(['TOPIC', 'USERNAME', 'PASSWORD', 'GROUP_ID']);
+function setting(prefix, name) {
+  if (prefix && OWN.has(name)) return process.env[`${prefix}KAFKA_${name}`] ?? '';
+  return process.env[`${prefix}KAFKA_${name}`] ?? process.env[`KAFKA_${name}`] ?? '';
+}
+
+function required(prefix, name) {
+  const v = setting(prefix, name);
+  if (!v) throw new Error(`Missing ${prefix}KAFKA_${name} (see .env.example)`);
   return v;
 }
 
-async function startKafka(onMessage, log = console) {
-  const brokers = required('KAFKA_BROKERS').split(',').map(s => s.trim()).filter(Boolean);
-  const topic = required('KAFKA_TOPIC');
-  const groupId = required('KAFKA_GROUP_ID');
+// Which feeds are configured. A feed counts as configured when it has a topic
+// of its own, or when it is the only feed and the unprefixed settings are set.
+function configuredFeeds() {
+  const out = [];
+  if (process.env.DARWIN_KAFKA_TOPIC) out.push('darwin');
+  if (process.env.TRUST_KAFKA_TOPIC) out.push('trust');
+  return out;
+}
+
+async function startKafka(onMessage, log = console, prefix = '', label = 'feed') {
+  const brokers = required(prefix, 'BROKERS').split(',').map(s => s.trim()).filter(Boolean);
+  const topic = required(prefix, 'TOPIC');
+  const groupId = required(prefix, 'GROUP_ID');
 
   const kafka = new Kafka({
-    clientId: 'uk-train-tracker',
+    clientId: `uk-train-tracker-${label}`,
     brokers,
     ssl: true,
     sasl: {
-      mechanism: (process.env.KAFKA_SASL_MECHANISM || 'plain').toLowerCase(),
-      username: required('KAFKA_USERNAME'),
-      password: required('KAFKA_PASSWORD'),
+      mechanism: (setting(prefix, 'SASL_MECHANISM') || 'plain').toLowerCase(),
+      username: required(prefix, 'USERNAME'),
+      password: required(prefix, 'PASSWORD'),
     },
     connectionTimeout: 30000,
     retry: { retries: 3 },
@@ -40,19 +66,20 @@ async function startKafka(onMessage, log = console) {
   } catch (e) {
     const m = String(e.message || e);
     if (/SASL|Authentication|authenticat/i.test(m)) {
-      log.error('The marketplace rejected those credentials.');
+      log.error(`${label}: the marketplace rejected those credentials.`);
       log.error('Check the consumer key and secret from the product\'s Pub/Sub tab -');
-      log.error('they are not your raildata.org.uk website login. Re-run setup-credentials.');
+      log.error('they are not your raildata.org.uk website login.');
     } else if (/ENOTFOUND|ECONNREFUSED|timeout|EAI_AGAIN/i.test(m)) {
-      log.error('Could not reach the marketplace server. Check the bootstrap server address');
-      log.error('and that your internet connection and firewall allow port 9092.');
+      log.error(`${label}: could not reach the marketplace server. Check the bootstrap`);
+      log.error('server address, and that your firewall allows port 9092.');
     }
     throw e;
   }
   // FROM_BEGINNING=true replays the retained history (roughly the last hour or two),
   // which fills the map straight away instead of waiting for trains to report.
-  await consumer.subscribe({ topic, fromBeginning: process.env.KAFKA_FROM_BEGINNING === 'true' });
-  log.info(`Kafka: subscribed to ${topic} as group ${groupId}`);
+  const fromBeginning = setting(prefix, 'FROM_BEGINNING') === 'true';
+  await consumer.subscribe({ topic, fromBeginning });
+  log.info(`${label}: subscribed to ${topic} as group ${groupId}`);
 
   await consumer.run({
     // Raw record: the caller knows which feed it subscribed to and parses it.
@@ -62,4 +89,4 @@ async function startKafka(onMessage, log = console) {
   return consumer;
 }
 
-module.exports = { startKafka };
+module.exports = { startKafka, configuredFeeds, setting };

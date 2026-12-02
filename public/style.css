@@ -132,7 +132,7 @@ footer .credit { font-size: 11px; opacity: 0.85; }
 /* ---- named lines ---- */
 .h2-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .h2-row span { display: flex; gap: 4px; }
-.lines { list-style: none; margin: 0; padding: 0; max-height: 210px; overflow-y: auto; }
+.lines { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow-y: auto; }
 .lines li { margin: 0; }
 .lines li.muted { color: var(--muted); font-size: 13px; padding: 2px 0; }
 .lines label {
@@ -229,3 +229,7 @@ footer .credit { font-size: 11px; opacity: 0.85; }
 @media (max-width: 900px) {
   #key { right: 8px; bottom: 8px; width: 180px; }
 }
+
+#line-filter { margin-bottom: 6px; }
+.lines li.hidden { display: none; }
+.lines-count { font-size: 11px; color: var(--muted); margin: 4px 0 0; }

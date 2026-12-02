@@ -485,7 +485,7 @@
           { first: 'front', second: 'middle', third: 'rear' }[d.order.place] || d.order.place
         } of the platform</span>` : ''}
       </div>`;
-      if (!d.loading && feed === 'darwin') {
+      if (!d.loading && t.src === 'darwin') {
         html += `<p class="d-sub">No loading figures published for this service.
           Darwin carries them only for operators that supply them, and only
           once a train is close to or has left a station.</p>`;
@@ -529,7 +529,7 @@
     }
 
     html += `<div class="d-ids">
-      ${feed === 'darwin' ? 'Service' : 'Train'} ID <code>${esc(t.id)}</code>
+      ${t.src === 'darwin' ? 'Service' : 'Train'} ID <code>${esc(t.id)}</code>
       ${d && d.uid ? `<br>Schedule UID <code>${esc(d.uid)}</code>` : ''}
       ${d && d.ssd ? `<br>Running on ${esc(d.ssd)}` : ''}
     </div>`;
@@ -600,9 +600,16 @@
     else { lineLayer.removeLayer(o.poly); lineLayer.removeLayer(o.hit); shownLines.delete(id); }
   }
 
+  // Applies to the lines currently listed, so filtering then pressing All
+  // turns on just those.
   function setAllLines(on) {
-    for (const id of lineObjs.keys()) setLine(id, on);
-    for (const cb of $('lines').querySelectorAll('input')) cb.checked = on;
+    for (const li of $('lines').children) {
+      if (li.classList.contains('hidden')) continue;
+      const cb = li.querySelector('input');
+      if (!cb) continue;
+      cb.checked = on;
+      setLine(cb.value, on);
+    }
     rememberLines();
   }
 
@@ -800,10 +807,21 @@
     if (!defs.length) { $('lines').innerHTML = '<li class="muted">No lines defined.</li>'; return; }
 
     $('lines').innerHTML = defs.map(d => `
-      <li><label title="${esc(d.between)}${d.approx ? ' — partly approximate' : ''}">
+      <li data-find="${esc([d.name, d.between, (d.places || []).join(' ')].join(' ').toLowerCase())}">
+        <label title="${esc(d.between)}${d.approx ? ' — partly approximate' : ''}">
         <input type="checkbox" value="${esc(d.id)}"${shownLines.has(d.id) ? ' checked' : ''}>
         <i style="--c:${esc(d.colour)}"></i><span>${esc(d.name)}</span>
       </label></li>`).join('');
+
+    // With a hundred-odd lines the list needs narrowing, and All/None are far
+    // more use applied to what you have just searched for than to all of them.
+    const filterBox = $('line-filter');
+    filterBox.addEventListener('input', () => {
+      const q = filterBox.value.trim().toLowerCase();
+      for (const li of $('lines').children) {
+        li.classList.toggle('hidden', !!q && !li.dataset.find.includes(q));
+      }
+    });
 
     for (const d of defs) {
       const poly = L.polyline(d.path, {
@@ -907,15 +925,21 @@
       if (msg.type === 'hello') {
         const badge = $('mode');
         badge.className = 'badge ' + (msg.mode === 'live' ? 'live' : 'demo');
-        badge.textContent = msg.mode === 'live' ? 'Live' : `Demo${msg.speed !== 1 ? ` · ${msg.speed}×` : ''}`;
+        badge.textContent = msg.mode === 'live'
+          ? (msg.feed === 'both' ? 'Live · 2 feeds' : 'Live')
+          : `Demo${msg.speed !== 1 ? ` · ${msg.speed}×` : ''}`;
         feed = msg.feed || 'trust';
         // Only the method line changes; the data credit is a licence
         // condition and stays put.
         const method = document.getElementById('method');
         if (method) {
-          method.textContent = feed === 'darwin'
-            ? 'Positions estimated from Darwin arrival and departure times.'
-            : 'Positions are estimated between TRUST reports.';
+          method.textContent = feed === 'both'
+            ? 'Passenger trains from Darwin, with its forecast times; everything else, '
+              + 'freight included, from Network Rail Train Movements. Positions are '
+              + 'estimated between reports.'
+            : feed === 'darwin'
+              ? 'Positions estimated from Darwin arrival and departure times.'
+              : 'Positions are estimated between TRUST reports.';
         }
       }
       if (msg.type === 'snapshot') {

@@ -35,42 +35,125 @@ const log = {
   error: (...a) => console.error(new Date().toISOString().slice(11, 19), ...a),
 };
 
-// ---------- which feed ----------
-function detectFeed() {
+// ---------- which feeds ----------
+// Darwin knows what passenger trains are going to do; Train Movements knows
+// what every train, freight included, actually did. Run both and the map has
+// the lot - at the cost of having to recognise when the two are describing
+// the same train.
+// Each feed can have a credential block of its own (DARWIN_KAFKA_* /
+// TRUST_KAFKA_*). The plain unprefixed KAFKA_* block, which is what a
+// single-feed setup already has, fills whichever feed has no block of its
+// own - so adding a TRUST_ block to an existing Darwin .env turns both on
+// without having to rename anything.
+function detectFeeds() {
   const forced = (process.env.FEED || '').trim().toLowerCase();
-  if (forced === 'darwin' || forced === 'trust') return forced;
-  return /darwin/i.test(process.env.KAFKA_TOPIC || '') ? 'darwin' : 'trust';
+  const prefixed = {
+    darwin: !!process.env.DARWIN_KAFKA_TOPIC,
+    trust: !!process.env.TRUST_KAFKA_TOPIC,
+  };
+  const plainTopic = process.env.KAFKA_TOPIC || '';
+  const plainFeed = /darwin/i.test(plainTopic) ? 'darwin' : 'trust';
+
+  const out = [];
+  if (prefixed.darwin) out.push({ feed: 'darwin', prefix: 'DARWIN_' });
+  if (prefixed.trust) out.push({ feed: 'trust', prefix: 'TRUST_' });
+  if (plainTopic && !prefixed[plainFeed]) out.push({ feed: plainFeed, prefix: '' });
+  if (!out.length) out.push({ feed: plainFeed, prefix: '' });
+
+  out.sort((a, b) => (a.feed === 'darwin' ? -1 : 1));
+  if (forced === 'darwin' || forced === 'trust') {
+    const only = out.filter(f => f.feed === forced);
+    return only.length ? only : [{ feed: forced, prefix: '' }];
+  }
+  return out;
 }
-const FEED = DEMO ? 'trust' : detectFeed();
+const FEED_SPEC = DEMO ? [{ feed: 'trust', prefix: '' }] : detectFeeds();
+const FEEDS = FEED_SPEC.map(f => f.feed);
+const PREFIX_FOR = Object.fromEntries(FEED_SPEC.map(f => [f.feed, f.prefix]));
+const FEED = FEEDS.length > 1 ? 'both' : FEEDS[0];
 
 // ---------- data ----------
-let store;
+const stores = {};           // feed -> store
 let demoCodes;
 let track = null;
 if (DEMO) {
   const { demoLocations } = require('./src/demo');
   const { map, codes } = demoLocations();
   demoCodes = codes;
-  store = new TrainStore({ locations: map, tocNames: loadTocNames() });
+  stores.trust = new TrainStore({ locations: map, tocNames: loadTocNames(), tag: 'T', src: 'trust' });
 } else {
   const { stanox, tiploc } = loadLocations();
-  const places = FEED === 'darwin' ? tiploc : stanox;
-  const which = FEED === 'darwin' ? 'TIPLOC (Darwin)' : 'STANOX (Train Movements)';
-  if (places.size === 0) {
-    log.error(`No ${which} locations found - trains cannot be placed on the map.`);
-    log.error('Run build-locations.cmd to build data/locations.json from BPLAN.');
-  } else {
-    log.info(`Loaded ${places.size.toLocaleString()} locations by ${which}`);
-  }
   track = new TrackNetwork();
   if (track.ok) {
     log.info(`Loaded the track network: ${track.links.length.toLocaleString()} sections`);
   } else {
     log.info('No track network found - trains will move in straight lines.');
   }
-  store = FEED === 'darwin'
-    ? new DarwinStore({ locations: places, tocNames: loadDarwinTocNames(), track })
-    : new TrainStore({ locations: places, tocNames: loadTocNames(), track });
+  for (const feed of FEEDS) {
+    const places = feed === 'darwin' ? tiploc : stanox;
+    const which = feed === 'darwin' ? 'TIPLOC (Darwin)' : 'STANOX (Train Movements)';
+    if (places.size === 0) {
+      log.error(`No ${which} locations found - those trains cannot be placed on the map.`);
+      log.error('Run build-locations.cmd to build data/locations.json from BPLAN.');
+    } else {
+      log.info(`Loaded ${places.size.toLocaleString()} locations by ${which}`);
+    }
+    stores[feed] = feed === 'darwin'
+      ? new DarwinStore({ locations: places, tocNames: loadDarwinTocNames(), track, tag: 'D', src: 'darwin' })
+      : new TrainStore({ locations: places, tocNames: loadTocNames(), track, tag: 'T', src: 'trust' });
+  }
+}
+const storeList = () => Object.values(stores);
+
+// Both feeds describe the same passenger trains, so one of them has to give
+// way. Darwin wins where it has placed the train, because it carries the
+// forecast, the calling pattern and the formation; Train Movements fills in
+// everything Darwin does not have, which is freight and anything Darwin has
+// not managed to place. They are matched on the schedule UID, which both
+// feeds take from the same timetable.
+function darwinShownUids() {
+  const out = new Set();
+  const d = stores.darwin;
+  if (!d) return out;
+  for (const t of d.trains.values()) {
+    if (!t.uid) continue;
+    const s = d.payload(t);
+    if (s && s.ev !== 'NOT STARTED') out.add(t.uid);
+  }
+  return out;
+}
+
+// The merged view, keyed by the tagged id. Payloads are cached inside each
+// store, so this returns the same object for an unchanged train and the diff
+// below can compare by reference.
+function mergedTrains() {
+  const out = new Map();
+  if (stores.darwin) for (const s of stores.darwin.snapshot()) out.set(s.id, s);
+  if (stores.trust) {
+    const dup = stores.darwin ? darwinShownUids() : null;
+    for (const s of stores.trust.snapshot()) {
+      if (dup && s.uid && dup.has(s.uid)) continue;
+      out.set(s.id, s);
+    }
+  }
+  return out;
+}
+
+function mergedSummary() {
+  const out = { running: 0, onMap: 0, messages: 0, unknownLocations: 0, cats: {}, feeds: {} };
+  for (const [feed, st] of Object.entries(stores)) {
+    const s = st.summary();
+    out.running += s.running;
+    out.messages += s.messages;
+    out.unknownLocations += s.unknownLocations;
+    out.feeds[feed] = { running: s.running, onMap: s.onMap, messages: s.messages };
+  }
+  // Counted off the merged view so the totals match what is on the map.
+  for (const s of lastSent.values()) {
+    out.onMap++;
+    out.cats[s.cat] = (out.cats[s.cat] || 0) + 1;
+  }
+  return out;
 }
 
 // The named lines in the sidebar are geography rather than feed data, so
@@ -126,23 +209,31 @@ const server = http.createServer((req, res) => {
     return res.end('ok');
   }
   if (p === '/api/diagnostics') {
+    const per = {};
+    for (const [feed, st] of Object.entries(stores)) {
+      per[feed] = {
+        ...st.summary(),
+        breakdown: st.breakdown ? st.breakdown() : null,
+        topUnknownLocations: st.topUnknown ? st.topUnknown() : null,
+        // What the feed is actually sending, so the optional Push Port
+        // elements can be wired up against reality, not the schema notes.
+        elementsSeen: st.stats && st.stats.elements
+          ? Object.fromEntries([...st.stats.elements].sort((a, b) => b[1] - a[1])) : null,
+      };
+    }
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({
-      feed: FEED,
-      ...store.summary(),
-      breakdown: store.breakdown ? store.breakdown() : null,
-      topUnknownLocations: store.topUnknown ? store.topUnknown() : null,
-      // What the feed is actually sending, so optional Push Port elements can
-      // be wired up against reality rather than the schema notes.
-      elementsSeen: store.stats && store.stats.elements
-        ? Object.fromEntries([...store.stats.elements].sort((a, b) => b[1] - a[1])) : null,
-    }, null, 2));
+    return res.end(JSON.stringify({ feed: FEED, feeds: FEEDS, merged: mergedSummary(), perFeed: per }, null, 2));
   }
   // Everything known about one train, fetched when the panel opens it. Kept
   // off the websocket so the map feed stays small.
   if (p.startsWith('/api/train/')) {
-    const id = p.slice('/api/train/'.length);
-    const d = store.detail ? store.detail(id) : null;
+    // Ids are tagged with the feed they came from: D:<rid>, T:<train id>.
+    const tagged = p.slice('/api/train/'.length);
+    const sep = tagged.indexOf(':');
+    const tag = sep > 0 ? tagged.slice(0, sep) : '';
+    const bare = sep > 0 ? tagged.slice(sep + 1) : tagged;
+    const st = tag === 'D' ? stores.darwin : tag === 'T' ? stores.trust : (stores.darwin || stores.trust);
+    const d = st && st.detail ? st.detail(bare) : null;
     res.writeHead(d ? 200 : 404, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify(d || { error: 'not found' }));
   }
@@ -153,7 +244,7 @@ const server = http.createServer((req, res) => {
   }
   if (p === '/api/status') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ mode: DEMO ? 'demo' : 'live', feed: FEED, speed: SPEED, ...store.summary() }));
+    return res.end(JSON.stringify({ mode: DEMO ? 'demo' : 'live', feed: FEED, feeds: FEEDS, speed: SPEED, ...mergedSummary() }));
   }
   if (p.startsWith('/leaflet/')) {
     const f = path.normalize(path.join(LEAFLET, p.slice('/leaflet/'.length)));
@@ -169,41 +260,61 @@ const server = http.createServer((req, res) => {
 const wss = new WebSocketServer({ server, path: '/ws' });
 
 function hello() {
-  return { type: 'hello', mode: DEMO ? 'demo' : 'live', feed: FEED, speed: SPEED, serverTime: Date.now() };
+  return { type: 'hello', mode: DEMO ? 'demo' : 'live', feed: FEED, feeds: FEEDS, speed: SPEED, serverTime: Date.now() };
 }
+
+// What the browsers currently believe. Each store caches a train's payload
+// and hands back the same object until something about that train changes,
+// so comparing by reference is enough to find what moved - and diffing the
+// merged view, rather than each store's own change list, means a train that
+// has just been taken over by the other feed is removed correctly.
+let lastSent = new Map();
 
 wss.on('connection', ws => {
   ws.send(JSON.stringify(hello()));
-  ws.send(JSON.stringify({ type: 'snapshot', serverTime: Date.now(), trains: store.snapshot(), summary: store.summary() }));
+  ws.send(JSON.stringify({
+    type: 'snapshot', serverTime: Date.now(),
+    trains: [...lastSent.values()], summary: mergedSummary(),
+  }));
 });
 
 setInterval(() => {
-  store.expire();
-  const { trains, removed } = store.drainChanges();
+  for (const st of storeList()) st.expire();
+  const now = mergedTrains();
+  const trains = [], removed = [];
+  for (const [id, s] of now) if (lastSent.get(id) !== s) trains.push(s);
+  for (const id of lastSent.keys()) if (!now.has(id)) removed.push(id);
+  lastSent = now;
   if (!trains.length && !removed.length) return;
-  const msg = JSON.stringify({ type: 'update', serverTime: Date.now(), trains, removed, summary: store.summary() });
+  const msg = JSON.stringify({
+    type: 'update', serverTime: Date.now(), trains, removed, summary: mergedSummary(),
+  });
   for (const c of wss.clients) if (c.readyState === 1) c.send(msg);
 }, BROADCAST_MS);
 
-// ---------- feed ----------
+// ---------- feeds ----------
 let warnedXml = false;
-const onRecord = raw => {
-  try {
-    if (FEED === 'darwin' && !DEMO) {
-      const { payloads, sawXml } = darwin.parseRecord(raw);
-      if (sawXml && !warnedXml) {
-        warnedXml = true;
-        log.error('This looks like the Darwin XML topic. Subscribe to the JSON one');
-        log.error('(its name ends in -JSON) and re-run setup-credentials.cmd.');
+function recordHandler(feed) {
+  return raw => {
+    try {
+      if (feed === 'darwin') {
+        const { payloads, sawXml } = darwin.parseRecord(raw);
+        if (sawXml && !warnedXml) {
+          warnedXml = true;
+          log.error('This looks like the Darwin XML topic. Subscribe to the JSON one');
+          log.error('(its name ends in -JSON) and re-run setup-credentials.cmd.');
+        }
+        for (const p of payloads) stores.darwin.handle(p);
+      } else {
+        for (const m of trust.parseRecord(raw)) stores.trust.handle(m);
       }
-      for (const p of payloads) store.handle(p);
-    } else {
-      for (const m of trust.parseRecord(raw)) store.handle(m);
+    } catch (e) {
+      log.error(`Bad ${feed} message:`, e.message);
     }
-  } catch (e) {
-    log.error('Bad message:', e.message);
-  }
-};
+  };
+}
+// Demo and replay feed whichever single store is running.
+const onRecord = recordHandler(FEEDS[0]);
 
 // --open: pop the map up in the default browser once the server is ready.
 function openBrowser(url) {
@@ -230,33 +341,49 @@ wss.on('error', onServerError);
 
 server.listen(PORT, async () => {
   log.info(`Map: http://localhost:${PORT}  ` +
-    (DEMO ? `(demo mode, ${SPEED}x speed)` : `(live: ${FEED === 'darwin' ? 'Darwin' : 'Train Movements'})`));
+    (DEMO ? `(demo mode, ${SPEED}x speed)`
+      : `(live: ${FEEDS.map(f => (f === 'darwin' ? 'Darwin' : 'Train Movements')).join(' + ')})`));
   if (args.includes('--open')) setTimeout(() => openBrowser(`http://localhost:${PORT}`), 600);
-  const replay = (args.find(a => a.startsWith('--replay=')) || '').split('=')[1];
-  if (replay) {
-    // Testing aid: feed the app a file of saved feed records, one per line,
-    // instead of connecting to the marketplace.
-    let n = 0;
-    for (const line of fs.readFileSync(replay, 'utf8').split(/\r?\n/)) {
-      if (line.trim()) { onRecord(line); n++; }
+  // Testing aid: feed the app files of saved records, one per line, instead
+  // of connecting to the marketplace. --replay-darwin and --replay-trust let
+  // both feeds be exercised together.
+  const replays = [];
+  for (const [flag, feed] of [['--replay-darwin=', 'darwin'], ['--replay-trust=', 'trust'], ['--replay=', FEEDS[0]]]) {
+    const file = (args.find(a => a.startsWith(flag)) || '').split('=')[1];
+    if (file) replays.push([feed, file]);
+  }
+  if (replays.length) {
+    for (const [feed, file] of replays) {
+      if (!stores[feed]) { log.error(`No ${feed} store running; skipping ${path.basename(file)}`); continue; }
+      const handle = recordHandler(feed);
+      let n = 0;
+      for (const line of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
+        if (line.trim()) { handle(line); n++; }
+      }
+      log.info(`Replayed ${n} ${feed} records from ${path.basename(file)}`);
     }
-    log.info(`Replayed ${n} records from ${path.basename(replay)}`);
     return;
   }
   if (DEMO) {
     require('./src/demo').startDemo(onRecord, { speed: SPEED, codes: demoCodes });
   } else {
-    try {
-      const { startKafka } = require('./src/kafka');
-      await startKafka(onRecord, log);
-    } catch (e) {
-      log.error('Could not start the Kafka consumer:', e.message);
-      log.error('The map will still load, but no trains will arrive. Try "npm run demo" to test the map.');
+    const { startKafka } = require('./src/kafka');
+    const LABEL = { darwin: 'Darwin', trust: 'Train Movements' };
+    // One consumer per feed, started independently: if one set of credentials
+    // is wrong the other feed still runs rather than the map staying empty.
+    for (const feed of FEEDS) {
+      const prefix = PREFIX_FOR[feed] || '';
+      startKafka(recordHandler(feed), log, prefix, LABEL[feed]).catch(e => {
+        log.error(`Could not start the ${LABEL[feed]} consumer:`, e.message);
+        log.error('The map will still load; that feed\'s trains will be missing.');
+      });
     }
   }
 });
 
 setInterval(() => {
-  const s = store.summary();
-  log.info(`trains running ${s.running}, on map ${s.onMap}, messages ${s.messages}, unknown locations ${s.unknownLocations}`);
+  const s = mergedSummary();
+  const per = Object.entries(s.feeds)
+    .map(([f, v]) => `${f} ${v.running}`).join(', ');
+  log.info(`on map ${s.onMap} of ${s.running} running (${per}), messages ${s.messages}`);
 }, 60000);

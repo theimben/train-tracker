@@ -101,14 +101,18 @@ class Lines {
       metres += Math.hypot((lo2 - lo1) * kx, (la2 - la1) * 110574);
     }
     const line = simplify(pts, SIMPLIFY_DEG).map(p => [+p[0].toFixed(5), +p[1].toFixed(5)]);
-    const ends = [stops[0], stops[stops.length - 1]]
+    const places = stops
       .map(t => tidy((this.locations.get(t) || {}).name))
       .filter(Boolean);
+    const ends = [places[0], places[places.length - 1]].filter(Boolean);
     return {
       id: def.id,
       name: def.name,
       colour: def.colour,
       between: ends.length === 2 ? `${ends[0]} to ${ends[1]}` : '',
+      // Every place the line runs through, so the sidebar can be searched by
+      // a station somebody actually uses rather than just the two ends.
+      places,
       stops: stops.length,
       metres: Math.round(metres),
       skipped,

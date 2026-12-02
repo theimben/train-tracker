@@ -47,7 +47,11 @@ function legMetres(from, to, path) {
 }
 
 class DarwinStore {
-  constructor({ locations, tocNames = {}, track = null }) {
+  constructor({ locations, tocNames = {}, track = null, tag = 'D', src = 'darwin' }) {
+    // Ids carry the feed they came from, so two feeds can share one map
+    // without colliding and the browser can ask the right store for detail.
+    this.tag = tag;
+    this.src = src;
     this.locations = locations; // Map tiploc -> { name, lat, lon }
     this.tocNames = tocNames;
     this.track = track;         // optional TrackNetwork, for following the rails
@@ -386,7 +390,9 @@ class DarwinStore {
     if (t.cancelled) status = 'OFF ROUTE';
 
     return {
-      id: t.rid,
+      id: `${this.tag}:${t.rid}`,
+      src: this.src,
+      uid: t.uid || '',
       hc: t.hc || t.uid || t.rid.slice(-6),
       cat: t.category,
       toc: t.toc,
@@ -492,8 +498,8 @@ class DarwinStore {
 
     const payload = this.payload(t);
     return {
-      feed: 'darwin',
-      id: t.rid,
+      feed: this.src,
+      id: `${this.tag}:${t.rid}`,
       hc: t.hc,
       uid: t.uid,
       ssd: t.ssd,

@@ -426,5 +426,973 @@
    "BSHB",
    "GLGQHL"
   ]
+ },
+ {
+  "id": "wloo-rdg",
+  "name": "Waterloo to Reading",
+  "colour": "#1565c0",
+  "tiplocs": [
+   "WATRLOO",
+   "CLPHMJC",
+   "RICHMND",
+   "TWCKNHM",
+   "FELTHAM",
+   "STAINES",
+   "EGHAM",
+   "VRGNWTR",
+   "ASCOT",
+   "BRACKNL",
+   "WOKNGHM",
+   "RDNGSTN"
+  ]
+ },
+ {
+  "id": "chertsey",
+  "name": "Chertsey Loop",
+  "colour": "#ef6c00",
+  "tiplocs": [
+   "WEYBDGE",
+   "ADLESTN",
+   "CHTSEY",
+   "VRGNWTR"
+  ]
+ },
+ {
+  "id": "windsor",
+  "name": "Windsor Line",
+  "colour": "#6a1b9a",
+  "tiplocs": [
+   "WATRLOO",
+   "RICHMND",
+   "TWCKNHM",
+   "STAINES",
+   "WSORAER"
+  ]
+ },
+ {
+  "id": "hounslow",
+  "name": "Hounslow Loop",
+  "colour": "#00838f",
+  "tiplocs": [
+   "WATRLOO",
+   "BARNES",
+   "BNTFORD",
+   "HOUNSLW",
+   "FELTHAM"
+  ]
+ },
+ {
+  "id": "kingston",
+  "name": "Kingston Loop",
+  "colour": "#2e7d32",
+  "tiplocs": [
+   "WATRLOO",
+   "WDON",
+   "KGSTON",
+   "TWCKNHM"
+  ]
+ },
+ {
+  "id": "shepperton",
+  "name": "Shepperton Branch",
+  "colour": "#8d6e63",
+  "tiplocs": [
+   "TWCKNHM",
+   "STRWBYH",
+   "HAMPTON",
+   "SUNBURY",
+   "SHEPRTN"
+  ]
+ },
+ {
+  "id": "pompey",
+  "name": "Portsmouth Direct Line",
+  "colour": "#ad1457",
+  "tiplocs": [
+   "WOKI119",
+   "GUILDFD",
+   "HASLEMR",
+   "PTRSFLD",
+   "HAVANT",
+   "CLRNCEP"
+  ]
+ },
+ {
+  "id": "newguildford",
+  "name": "New Guildford Line",
+  "colour": "#5d4037",
+  "tiplocs": [
+   "SURBITN",
+   "CLYGATE",
+   "OXSHOTT",
+   "EFNGHMJ",
+   "HRSLEY",
+   "GUILDFD"
+  ]
+ },
+ {
+  "id": "alton",
+  "name": "Alton Line",
+  "colour": "#827717",
+  "tiplocs": [
+   "BRKWOOD",
+   "ALDRSHT",
+   "FARNHAM",
+   "BNTEY",
+   "ALTON"
+  ]
+ },
+ {
+  "id": "northdowns",
+  "name": "North Downs Line",
+  "colour": "#00695c",
+  "tiplocs": [
+   "RDNGSTN",
+   "WOKNGHM",
+   "GUILDFD",
+   "DORKING",
+   "REIGATE",
+   "REDH487"
+  ]
+ },
+ {
+  "id": "chatham",
+  "name": "Chatham Main Line",
+  "colour": "#283593",
+  "tiplocs": [
+   "VICTRIC",
+   "BROMLYS",
+   "RCHT",
+   "CHATHAM",
+   "GLNGHMK",
+   "FAVRSHM",
+   "CNTBE",
+   "DOVERP"
+  ]
+ },
+ {
+  "id": "seml",
+  "name": "South Eastern Main Line",
+  "colour": "#b71c1c",
+  "tiplocs": [
+   "CHRX",
+   "LNDNBDC",
+   "SVNOAKS",
+   "TONBDG",
+   "ASHFKY",
+   "FLKSTNC",
+   "DOVERP"
+  ]
+ },
+ {
+  "id": "hastings",
+  "name": "Hastings Line",
+  "colour": "#4527a0",
+  "tiplocs": [
+   "TONBDG",
+   "TUNWELL",
+   "WADHRST",
+   "BATTLE",
+   "HASTCHS"
+  ]
+ },
+ {
+  "id": "eastcoastway",
+  "name": "East Coastway",
+  "colour": "#c2185b",
+  "tiplocs": [
+   "BRGHTN",
+   "LEWES",
+   "POLGATE",
+   "EBOURNE",
+   "BEXHILL",
+   "HASTCHS"
+  ]
+ },
+ {
+  "id": "westcoastway",
+  "name": "West Coastway",
+  "colour": "#0f7a5a",
+  "tiplocs": [
+   "BRGHTN",
+   "HOVE",
+   "WORTHNG",
+   "BRHM",
+   "CHCHSTR",
+   "HAVANT",
+   "CLRNCEP"
+  ]
+ },
+ {
+  "id": "arunvalley",
+  "name": "Arun Valley Line",
+  "colour": "#e67e22",
+  "tiplocs": [
+   "HORSHAM",
+   "PULBRO",
+   "ARUNDEL",
+   "BRHM"
+  ]
+ },
+ {
+  "id": "marshlink",
+  "name": "Marshlink Line",
+  "colour": "#7f8c8d",
+  "tiplocs": [
+   "ASHFKY",
+   "RYEE",
+   "HASTCHS"
+  ]
+ },
+ {
+  "id": "hs1",
+  "name": "High Speed 1",
+  "colour": "#d32f2f",
+  "tiplocs": [
+   "STPX",
+   "STFORDI",
+   "EBSFLTI",
+   "ASHFKY"
+  ]
+ },
+ {
+  "id": "thameslink",
+  "name": "Thameslink",
+  "colour": "#1f6fd0",
+  "tiplocs": [
+   "BEDFDM",
+   "LUTON",
+   "STALBCY",
+   "STPX",
+   "BLFR",
+   "ECROYDN",
+   "GTWK",
+   "BRGHTN"
+  ]
+ },
+ {
+  "id": "hertfordloop",
+  "name": "Hertford Loop",
+  "colour": "#558b2f",
+  "tiplocs": [
+   "FNPK",
+   "GORDONH",
+   "HFDN",
+   "WATONAS",
+   "STEVNGE"
+  ]
+ },
+ {
+  "id": "waml",
+  "name": "West Anglia Main Line",
+  "colour": "#00897b",
+  "tiplocs": [
+   "LIVST",
+   "TTNHMHL",
+   "BROXBRN",
+   "BSHPSFD",
+   "AUDLEYE",
+   "CAMBDGE"
+  ]
+ },
+ {
+  "id": "hertfordeast",
+  "name": "Hertford East Branch",
+  "colour": "#9b59b6",
+  "tiplocs": [
+   "BROXBRN",
+   "WARE",
+   "HERTFDE"
+  ]
+ },
+ {
+  "id": "fenline",
+  "name": "Fen Line",
+  "colour": "#16a085",
+  "tiplocs": [
+   "CAMBDGE",
+   "ELYY",
+   "DOWNHAM",
+   "KLYNN"
+  ]
+ },
+ {
+  "id": "nll",
+  "name": "North London Line",
+  "colour": "#e65100",
+  "tiplocs": [
+   "RICHMND",
+   "GNRSBRY",
+   "WLSDJHL",
+   "CMDNRD",
+   "HIGHBYA",
+   "STFD"
+  ]
+ },
+ {
+  "id": "goblin",
+  "name": "Gospel Oak to Barking",
+  "colour": "#ff8f00",
+  "tiplocs": [
+   "GOSPLOK",
+   "WLTHQRD",
+   "BARKING"
+  ]
+ },
+ {
+  "id": "watforddc",
+  "name": "Watford DC Line",
+  "colour": "#6d4c41",
+  "tiplocs": [
+   "EUSTON",
+   "WLSDJHL",
+   "HROW",
+   "WATFDJ"
+  ]
+ },
+ {
+  "id": "abbey",
+  "name": "Abbey Line",
+  "colour": "#43a047",
+  "tiplocs": [
+   "WATFDJ",
+   "STALBNA"
+  ]
+ },
+ {
+  "id": "marstonvale",
+  "name": "Marston Vale Line",
+  "colour": "#795548",
+  "tiplocs": [
+   "BLTCHLY",
+   "WOBURNS",
+   "BEDFDM"
+  ]
+ },
+ {
+  "id": "aylesbury",
+  "name": "Aylesbury Line",
+  "colour": "#455a64",
+  "tiplocs": [
+   "MARYLBN",
+   "AMERSHM",
+   "AYLSBRY",
+   "AYLSPWY"
+  ]
+ },
+ {
+  "id": "c2c",
+  "name": "Essex Thameside",
+  "colour": "#8e24aa",
+  "tiplocs": [
+   "FENCHRS",
+   "BARKING",
+   "UPMNSP6",
+   "BASILDN",
+   "STHCENT",
+   "SHBRYNS"
+  ]
+ },
+ {
+  "id": "cotswold",
+  "name": "Cotswold Line",
+  "colour": "#689f38",
+  "tiplocs": [
+   "OXFD",
+   "CHBURY",
+   "MINMARS",
+   "EVESHAM",
+   "WORCSSH",
+   "GTMLVRN",
+   "HEREFRD"
+  ]
+ },
+ {
+  "id": "goldenvalley",
+  "name": "Golden Valley Line",
+  "colour": "#fbc02d",
+  "tiplocs": [
+   "SDON",
+   "KEMBLE",
+   "STRUD",
+   "GLOSTER"
+  ]
+ },
+ {
+  "id": "cherwell",
+  "name": "Oxford to Banbury",
+  "colour": "#5e35b1",
+  "tiplocs": [
+   "DIDCOTP",
+   "OXFD",
+   "BNBR",
+   "LMNGTNS"
+  ]
+ },
+ {
+  "id": "crosscity",
+  "name": "Cross City Line",
+  "colour": "#c62828",
+  "tiplocs": [
+   "LCHTTVL",
+   "SUTCO",
+   "BHAMNWS",
+   "UNVRSYB",
+   "LONB",
+   "RDIT"
+  ]
+ },
+ {
+  "id": "bhamleeds",
+  "name": "Birmingham to Leeds",
+  "colour": "#1976d2",
+  "tiplocs": [
+   "BHAMNWS",
+   "TMWTHLL",
+   "BURTNOT",
+   "DRBY",
+   "CHFD",
+   "SHEFFLD",
+   "WKFLDWG",
+   "LEEDS"
+  ]
+ },
+ {
+  "id": "chatmoss",
+  "name": "Liverpool to Manchester",
+  "colour": "#00acc1",
+  "tiplocs": [
+   "LVRPLSH",
+   "NWTNLW",
+   "MNCROXR",
+   "MNCRPIC"
+  ]
+ },
+ {
+  "id": "clc",
+  "name": "Cheshire Lines",
+  "colour": "#7cb342",
+  "tiplocs": [
+   "LVRPLSH",
+   "WIDNES",
+   "WRGT",
+   "MNCROXR"
+  ]
+ },
+ {
+  "id": "calder",
+  "name": "Calder Valley Line",
+  "colour": "#f4511e",
+  "tiplocs": [
+   "LEEDS",
+   "BRADIN",
+   "HLFX",
+   "HBDNBDG",
+   "RCHDALE",
+   "MNCRVHS"
+  ]
+ },
+ {
+  "id": "airedale",
+  "name": "Airedale Line",
+  "colour": "#039be5",
+  "tiplocs": [
+   "LEEDS",
+   "SHPY",
+   "KEIGHLY",
+   "SKPT"
+  ]
+ },
+ {
+  "id": "wharfedale",
+  "name": "Wharfedale Line",
+  "colour": "#8e63c8",
+  "tiplocs": [
+   "LEEDS",
+   "GUISELY",
+   "ILKLEY"
+  ]
+ },
+ {
+  "id": "harrogate",
+  "name": "Harrogate Line",
+  "colour": "#00796b",
+  "tiplocs": [
+   "LEEDS",
+   "HAGT",
+   "YORK"
+  ]
+ },
+ {
+  "id": "yorkscarb",
+  "name": "York to Scarborough",
+  "colour": "#546e7a",
+  "tiplocs": [
+   "YORK",
+   "MALTON",
+   "SCARBRO"
+  ]
+ },
+ {
+  "id": "eskvalley",
+  "name": "Esk Valley Line",
+  "colour": "#33691e",
+  "tiplocs": [
+   "MDLSBRO",
+   "BTRSBY",
+   "WTBY"
+  ]
+ },
+ {
+  "id": "durhamcoast",
+  "name": "Durham Coast Line",
+  "colour": "#4e342e",
+  "tiplocs": [
+   "NWCSTLE",
+   "SNDRLND",
+   "HRTLEPL",
+   "MDLSBRO"
+  ]
+ },
+ {
+  "id": "teesvalley",
+  "name": "Tees Valley Line",
+  "colour": "#0277bd",
+  "tiplocs": [
+   "DLTN",
+   "MDLSBRO",
+   "SBRN"
+  ]
+ },
+ {
+  "id": "hull",
+  "name": "Doncaster to Hull",
+  "colour": "#ad1457",
+  "tiplocs": [
+   "DONC",
+   "GOOLE",
+   "BROUGH",
+   "HULL"
+  ]
+ },
+ {
+  "id": "sheflincoln",
+  "name": "Sheffield to Lincoln",
+  "colour": "#5d4037",
+  "tiplocs": [
+   "SHEFFLD",
+   "WORKSOP",
+   "RTFD",
+   "LINCLNC"
+  ]
+ },
+ {
+  "id": "robinhood",
+  "name": "Robin Hood Line",
+  "colour": "#2e7d32",
+  "tiplocs": [
+   "NTNG",
+   "MFLDTWN",
+   "WORKSOP"
+  ]
+ },
+ {
+  "id": "blackpool",
+  "name": "Manchester to Blackpool",
+  "colour": "#d81b60",
+  "tiplocs": [
+   "MNCRPIC",
+   "BOLTON",
+   "PRST",
+   "BLCKPLN"
+  ]
+ },
+ {
+  "id": "windermere",
+  "name": "Windermere Branch",
+  "colour": "#00838f",
+  "tiplocs": [
+   "OXENHLM",
+   "KENDAL",
+   "WMER"
+  ]
+ },
+ {
+  "id": "eastsuffolk",
+  "name": "East Suffolk Line",
+  "colour": "#6d4c41",
+  "tiplocs": [
+   "IPSWICH",
+   "WODBDGE",
+   "SXMNDHM",
+   "LOWSTFT"
+  ]
+ },
+ {
+  "id": "wherry",
+  "name": "Wherry Lines",
+  "colour": "#0288d1",
+  "tiplocs": [
+   "NRCH",
+   "ACLE",
+   "YARMTH"
+  ]
+ },
+ {
+  "id": "bittern",
+  "name": "Bittern Line",
+  "colour": "#43a047",
+  "tiplocs": [
+   "NRCH",
+   "NWALSHM",
+   "SHRGHAM"
+  ]
+ },
+ {
+  "id": "breckland",
+  "name": "Breckland Line",
+  "colour": "#f57c00",
+  "tiplocs": [
+   "NRCH",
+   "THETFD",
+   "ELYY",
+   "CAMBDGE"
+  ]
+ },
+ {
+  "id": "ipswcam",
+  "name": "Ipswich to Cambridge",
+  "colour": "#7b1fa2",
+  "tiplocs": [
+   "IPSWICH",
+   "STWMRKT",
+   "BSTEDMS",
+   "NWMKET",
+   "CAMBDGE"
+  ]
+ },
+ {
+  "id": "sunshine",
+  "name": "Sunshine Coast Line",
+  "colour": "#fbc02d",
+  "tiplocs": [
+   "CLCHSTR",
+   "CLACTON"
+  ]
+ },
+ {
+  "id": "marches",
+  "name": "Marches Line",
+  "colour": "#00695c",
+  "tiplocs": [
+   "NWPTRTG",
+   "ABRGVNY",
+   "HEREFRD",
+   "CRAVENA",
+   "SHRWBY"
+  ]
+ },
+ {
+  "id": "rhymney",
+  "name": "Rhymney Line",
+  "colour": "#c62828",
+  "tiplocs": [
+   "CRDFCEN",
+   "CRPHLY",
+   "BARGOED",
+   "RHYMNEY"
+  ]
+ },
+ {
+  "id": "treherbert",
+  "name": "Treherbert Line",
+  "colour": "#1565c0",
+  "tiplocs": [
+   "CRDFCEN",
+   "PTYPRID",
+   "TREORCY",
+   "TREHRBT"
+  ]
+ },
+ {
+  "id": "merthyr",
+  "name": "Merthyr Line",
+  "colour": "#2e7d32",
+  "tiplocs": [
+   "CRDFCEN",
+   "PTYPRID",
+   "MERTHYR"
+  ]
+ },
+ {
+  "id": "aberdare",
+  "name": "Aberdare Line",
+  "colour": "#ef6c00",
+  "tiplocs": [
+   "PTYPRID",
+   "ABDARE"
+  ]
+ },
+ {
+  "id": "westwales",
+  "name": "West Wales Line",
+  "colour": "#6a1b9a",
+  "tiplocs": [
+   "SWANSEA",
+   "LLNLLI",
+   "CMTHN",
+   "WHLAND",
+   "HAVRFDW",
+   "MLFDHVN"
+  ]
+ },
+ {
+  "id": "pembroke",
+  "name": "Pembroke Dock Line",
+  "colour": "#00897b",
+  "tiplocs": [
+   "WHLAND",
+   "TENBY",
+   "PEMBRKD"
+  ]
+ },
+ {
+  "id": "conwyvalley",
+  "name": "Conwy Valley Line",
+  "colour": "#558b2f",
+  "tiplocs": [
+   "LANDUDJ",
+   "BETSYCD",
+   "BLAENAU"
+  ]
+ },
+ {
+  "id": "borderlands",
+  "name": "Borderlands Line",
+  "colour": "#5e35b1",
+  "tiplocs": [
+   "WREXHMC",
+   "BCKY",
+   "BDSTON"
+  ]
+ },
+ {
+  "id": "severnbeach",
+  "name": "Severn Beach Line",
+  "colour": "#0097a7",
+  "tiplocs": [
+   "BRSTLTM",
+   "CLFDOWN",
+   "AVONDKJ",
+   "SVRNBCH"
+  ]
+ },
+ {
+  "id": "wessex",
+  "name": "Heart of Wessex Line",
+  "colour": "#8d6e63",
+  "tiplocs": [
+   "BRSTLTM",
+   "BATHSPA",
+   "WSTBRYW",
+   "CCARY",
+   "YOVILPM",
+   "DRCHW",
+   "WEYMTH"
+  ]
+ },
+ {
+  "id": "bristolexeter",
+  "name": "Bristol to Exeter",
+  "colour": "#1e88e5",
+  "tiplocs": [
+   "BRSTLTM",
+   "WSMARE",
+   "TAUN611",
+   "TIVIPW",
+   "EXETRSD"
+  ]
+ },
+ {
+  "id": "avocet",
+  "name": "Avocet Line",
+  "colour": "#e53935",
+  "tiplocs": [
+   "EXETRSD",
+   "EXETERC",
+   "EXMOUTH"
+  ]
+ },
+ {
+  "id": "tarka",
+  "name": "Tarka Line",
+  "colour": "#43a047",
+  "tiplocs": [
+   "EXETRSD",
+   "CREDITN",
+   "BRNSTPL"
+  ]
+ },
+ {
+  "id": "tamar",
+  "name": "Tamar Valley Line",
+  "colour": "#00838f",
+  "tiplocs": [
+   "PLYMTH",
+   "BEREALS",
+   "GUNISLK"
+  ]
+ },
+ {
+  "id": "looe",
+  "name": "Looe Valley Line",
+  "colour": "#7cb342",
+  "tiplocs": [
+   "LISKARD",
+   "LOOE"
+  ]
+ },
+ {
+  "id": "newquay",
+  "name": "Atlantic Coast Line",
+  "colour": "#fb8c00",
+  "tiplocs": [
+   "PARR",
+   "NEWQUAY"
+  ]
+ },
+ {
+  "id": "falmouth",
+  "name": "Maritime Line",
+  "colour": "#00acc1",
+  "tiplocs": [
+   "TRURO",
+   "PRYN",
+   "FALMTHD"
+  ]
+ },
+ {
+  "id": "stives",
+  "name": "St Ives Bay Line",
+  "colour": "#d81b60",
+  "tiplocs": [
+   "STERTH",
+   "CARBISB",
+   "STIVES"
+  ]
+ },
+ {
+  "id": "edinaber",
+  "name": "Edinburgh to Aberdeen",
+  "colour": "#1565c0",
+  "tiplocs": [
+   "EDINBUR",
+   "KCLD",
+   "DUNDETB",
+   "ARBROTH",
+   "MONTRSE",
+   "SHVN",
+   "ABRDEEN"
+  ]
+ },
+ {
+  "id": "aberinv",
+  "name": "Aberdeen to Inverness",
+  "colour": "#2e7d32",
+  "tiplocs": [
+   "ABRDEEN",
+   "INVURIE",
+   "HNTL",
+   "KEITH",
+   "ELGIN",
+   "NAIRN",
+   "IVRNALC"
+  ]
+ },
+ {
+  "id": "fife",
+  "name": "Fife Circle",
+  "colour": "#6a1b9a",
+  "tiplocs": [
+   "EDINBUR",
+   "IVRKTHG",
+   "DNFRMLE",
+   "CWDNBTH",
+   "KCLD"
+  ]
+ },
+ {
+  "id": "borders",
+  "name": "Borders Railway",
+  "colour": "#00695c",
+  "tiplocs": [
+   "EDINBUR",
+   "GOREBRG",
+   "GALASLS",
+   "TWDBANK"
+  ]
+ },
+ {
+  "id": "northberwick",
+  "name": "North Berwick Line",
+  "colour": "#ef6c00",
+  "tiplocs": [
+   "EDINBUR",
+   "DREMJ",
+   "NBERWCK"
+  ]
+ },
+ {
+  "id": "ayrshire",
+  "name": "Ayrshire Coast Line",
+  "colour": "#c62828",
+  "tiplocs": [
+   "GLGC",
+   "PSLYGST",
+   "TROON",
+   "AYRR"
+  ]
+ },
+ {
+  "id": "inverclyde",
+  "name": "Inverclyde Line",
+  "colour": "#0277bd",
+  "tiplocs": [
+   "GLGC",
+   "PSLYGST",
+   "PTGLSGW",
+   "GRENCKC",
+   "GOUROCK"
+  ]
+ },
+ {
+  "id": "stranraer",
+  "name": "Stranraer Line",
+  "colour": "#5d4037",
+  "tiplocs": [
+   "AYRR",
+   "GIRVAN",
+   "STRNRR"
+  ]
+ },
+ {
+  "id": "oban",
+  "name": "Oban Line",
+  "colour": "#00897b",
+  "tiplocs": [
+   "CRNLRCH",
+   "DLMALLY",
+   "OBAN"
+  ]
+ },
+ {
+  "id": "shotts",
+  "name": "Shotts Line",
+  "colour": "#8e24aa",
+  "tiplocs": [
+   "GLGC",
+   "SHTT",
+   "EDINBUR"
+  ]
  }
 ]
