@@ -46,7 +46,7 @@
   // handler would close the panel the layer just opened.
   let layerClickAt = 0;
   let feed = 'trust';
-  const filters = { cats: new Set(['passenger', 'freight', 'other']), toc: '', search: '' };
+  const filters = { cats: new Set(['passenger', 'freight', 'other']), toc: '' };
   const $ = id => document.getElementById(id);
 
   // ---------- helpers ----------
@@ -133,7 +133,6 @@
   function visible(t) {
     if (!filters.cats.has(t.cat)) return false;
     if (filters.toc && t.toc !== filters.toc) return false;
-    if (filters.search && !t.hc.toUpperCase().startsWith(filters.search)) return false;
     return true;
   }
 
@@ -187,28 +186,29 @@
     if (!show && shown) trainLayer.removeLayer(entry.marker);
   }
 
-  // Darwin is the passenger information feed: it carries no freight at all,
-  // so the Freight filter can only ever come up empty. Say that plainly
-  // rather than leaving someone to wonder why the map went blank.
-  let seenTotal = 0;
-  const seenCats = new Set();
+  // Feeds carry different things, and a filter that can only ever come up
+  // empty should say so rather than leave someone wondering. The counts come
+  // from the server, across every train it is tracking, not just the ones
+  // currently drawn.
   function checkCategories() {
-    for (const { data } of trains.values()) seenCats.add(data.cat);
-    seenTotal = Math.max(seenTotal, trains.size);
-    if (seenTotal < 150) return;        // too early to conclude anything
+    const cats = lastSummary && lastSummary.cats;
+    if (!cats) return;
+    const total = Object.values(cats).reduce((a, b) => a + b, 0);
+    if (total < 150) return;              // too early to conclude anything
     const missing = [];
     for (const cb of $('cats').querySelectorAll('input')) {
-      const gone = !seenCats.has(cb.value);
-      cb.closest('.chip').classList.toggle('unavailable', gone);
-      if (gone) missing.push(cb.parentElement.textContent.trim().toLowerCase());
+      const n = cats[cb.value] || 0;
+      cb.closest('.chip').classList.toggle('unavailable', n === 0);
+      if (n === 0) missing.push(cb.parentElement.textContent.trim().toLowerCase());
     }
     const note = $('cat-note');
     if (!missing.length) { note.hidden = true; return; }
     note.hidden = false;
     note.textContent = feed === 'darwin'
-      ? `No ${missing.join(' or ')} here: Darwin is the passenger information feed, `
-        + 'so it carries passenger services and empty stock only. Freight runs on the '
-        + 'Network Rail Train Movements feed instead.'
+      ? `Not one ${missing.join(' or ')} train among the ${total.toLocaleString()} `
+        + 'Darwin is reporting. Darwin is the passenger information feed, so it carries '
+        + 'passenger services and empty stock only — freight runs on Network Rail’s '
+        + 'Train Movements feed, which is a separate subscription.'
       : `Nothing ${missing.join(' or ')} is being reported at the moment.`;
   }
 
@@ -485,6 +485,11 @@
           { first: 'front', second: 'middle', third: 'rear' }[d.order.place] || d.order.place
         } of the platform</span>` : ''}
       </div>`;
+      if (!d.loading && feed === 'darwin') {
+        html += `<p class="d-sub">No loading figures published for this service.
+          Darwin carries them only for operators that supply them, and only
+          once a train is close to or has left a station.</p>`;
+      }
       if (d.loading && d.loading.coaches.length) {
         html += `<p class="d-sub">About ${d.loading.pct}% full</p><div class="bars">` +
           d.loading.coaches.map(c => {
@@ -829,6 +834,22 @@
   }
   loadLines();
 
+  // ---------- the key, bottom right ----------
+  const KEY_OPEN = 'traintracker.key';
+  const keyBox = $('key'), keyBtn = $('key-toggle');
+  let keyOpen = false;
+  try { keyOpen = localStorage.getItem(KEY_OPEN) === 'open'; } catch { /* fine */ }
+  function applyKey() {
+    keyBox.classList.toggle('collapsed', !keyOpen);
+    keyBtn.setAttribute('aria-expanded', String(keyOpen));
+  }
+  applyKey();
+  keyBtn.addEventListener('click', () => {
+    keyOpen = !keyOpen;
+    applyKey();
+    try { localStorage.setItem(KEY_OPEN, keyOpen ? 'open' : 'shut'); } catch { /* fine */ }
+  });
+
   // ---------- how busy the background is ----------
   const MAP_KEY = 'traintracker.basemap', RAIL_KEY = 'traintracker.railmap';
   function applyBasemap(mode) {
@@ -868,18 +889,6 @@
     refreshAll();
   });
   $('toc').addEventListener('change', e => { filters.toc = e.target.value; refreshAll(); });
-  $('search').addEventListener('input', e => {
-    filters.search = e.target.value.trim().toUpperCase();
-    refreshAll();
-    // Jump to a single exact match.
-    if (filters.search.length === 4) {
-      const hits = [...trains.values()].filter(x => x.data.hc.toUpperCase() === filters.search);
-      if (hits.length === 1) {
-        map.setView(hits[0].marker.getLatLng(), Math.max(map.getZoom(), 10));
-        select(hits[0].data.id);
-      }
-    }
-  });
   map.on('click', () => {
     if (performance.now() - layerClickAt < 100) return;   // a line or a train took it
     select(null);

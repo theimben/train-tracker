@@ -249,11 +249,14 @@ class TrainStore {
   summary() {
     let placed = 0;
     for (const t of this.trains.values()) if (t.from && t.from.lat != null) placed++;
+    const cats = {};
+    for (const t of this.trains.values()) cats[t.category] = (cats[t.category] || 0) + 1;
     return {
       running: this.trains.size,
       onMap: placed,
       messages: this.stats.messages,
       unknownLocations: this.stats.unknownLocations.size,
+      cats,
     };
   }
 }

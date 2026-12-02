@@ -591,11 +591,19 @@ class DarwinStore {
       const s = this.payload(t);
       if (s && s.ev !== 'NOT STARTED') placed++;
     }
+    // What the feed is actually carrying, so nobody has to guess why a
+        // filter looks broken. Darwin is passenger information and has no
+        // freight in it at all; Train Movements has the lot.
+    const cats = {};
+    for (const t of this.trains.values()) {
+      cats[t.category] = (cats[t.category] || 0) + 1;
+    }
     return {
       running: this.trains.size,
       onMap: placed,
       messages: this.stats.messages,
       unknownLocations: this.stats.unknownLocations.size,
+      cats,
     };
   }
 }

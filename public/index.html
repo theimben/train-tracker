@@ -20,10 +20,6 @@
     </header>
 
     <section>
-      <input id="search" type="search" placeholder="Find a headcode, e.g. 1S12" autocomplete="off">
-    </section>
-
-    <section>
       <h2>Show</h2>
       <div class="chips" id="cats">
         <label class="chip"><input type="checkbox" value="passenger" checked> Passenger</label>
@@ -32,18 +28,6 @@
       </div>
       <select id="toc"><option value="">All operators</option></select>
       <p class="note" id="cat-note" hidden></p>
-    </section>
-
-    <section>
-      <h2>Background</h2>
-      <select id="basemap">
-        <option value="muted">Plain map</option>
-        <option value="full">Detailed map</option>
-        <option value="none">No background</option>
-      </select>
-      <div class="chips">
-        <label class="chip"><input type="checkbox" id="railmap" checked> Railway overlay</label>
-      </div>
     </section>
 
     <section>
@@ -56,17 +40,6 @@
       <ul id="lines" class="lines"><li class="muted">Loading…</li></ul>
     </section>
 
-    <section>
-      <h2>Punctuality</h2>
-      <ul class="legend">
-        <li><i style="--c: var(--ontime)"></i>On time or early</li>
-        <li><i style="--c: var(--late1)"></i>1–5 min late</li>
-        <li><i style="--c: var(--late2)"></i>6–15 min late</li>
-        <li><i style="--c: var(--late3)"></i>Over 15 min late</li>
-        <li><i style="--c: var(--offroute)"></i>Off route</li>
-      </ul>
-    </section>
-
     <footer>
       <span id="method">Positions are estimated between reports.</span>
       <span class="credit">Train data powered by National Rail Enquiries.
@@ -75,6 +48,29 @@
   </aside>
 
   <aside id="train" hidden></aside>
+
+  <div id="key" class="collapsed">
+    <button type="button" id="key-toggle" aria-expanded="false">Key &amp; map options</button>
+    <div class="key-body">
+      <h2>Punctuality</h2>
+      <ul class="legend">
+        <li><i style="--c: var(--ontime)"></i>On time or early</li>
+        <li><i style="--c: var(--late1)"></i>1–5 min late</li>
+        <li><i style="--c: var(--late2)"></i>6–15 min late</li>
+        <li><i style="--c: var(--late3)"></i>Over 15 min late</li>
+        <li><i style="--c: var(--offroute)"></i>Off route</li>
+      </ul>
+      <h2>Background</h2>
+      <select id="basemap">
+        <option value="muted">Plain map</option>
+        <option value="full">Detailed map</option>
+        <option value="none">No background</option>
+      </select>
+      <div class="chips">
+        <label class="chip"><input type="checkbox" id="railmap" checked> Railway overlay</label>
+      </div>
+    </div>
+  </div>
 
   <script src="/leaflet/leaflet.js"></script>
   <script src="/app.js"></script>

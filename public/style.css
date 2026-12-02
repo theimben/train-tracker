@@ -203,3 +203,29 @@ footer .credit { font-size: 11px; opacity: 0.85; }
 /* OSM's roads shout at country zoom. Drain the colour out of the background
    so the trains and the railway are what the eye lands on. */
 .base-tiles.muted { filter: grayscale(0.92) brightness(1.08) contrast(0.88); }
+
+/* ---- key: punctuality and map options, out of the way bottom right ---- */
+#key {
+  position: absolute; right: 12px; bottom: 12px; z-index: 1001;
+  width: 210px; background: var(--panel); border-radius: 12px;
+  box-shadow: 0 4px 24px rgba(20, 30, 45, 0.18); overflow: hidden;
+}
+#key button {
+  display: block; width: 100%; text-align: left; font: inherit; font-size: 12px;
+  font-weight: 600; color: var(--muted); background: none; border: 0;
+  padding: 10px 12px; cursor: pointer;
+}
+#key button::after { content: ' ▾'; }
+#key.collapsed button::after { content: ' ▸'; }
+#key button:hover { color: var(--ink); }
+#key .key-body { padding: 0 12px 12px; }
+#key.collapsed .key-body { display: none; }
+#key h2 { margin: 6px 0 8px; }
+#key select { margin-bottom: 8px; }
+
+/* The train panel must not run underneath the key. */
+#train { padding-bottom: 56px; }
+
+@media (max-width: 900px) {
+  #key { right: 8px; bottom: 8px; width: 180px; }
+}
