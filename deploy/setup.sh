@@ -16,6 +16,28 @@ SERVICE=train-tracker
 
 say() { printf '\n== %s\n' "$1"; }
 
+# People reach the VM through Oracle Cloud Shell, and it is easy to run this
+# there by mistake. Cloud Shell has no sudo and is not the machine you want.
+if [ -n "${OCI_CS_USER_OCID:-}" ] || case "$(hostname)" in *cloudshell*) true;; *) false;; esac; then
+  cat >&2 <<'WRONGPLACE'
+
+This is Oracle Cloud Shell, not your VM.
+
+Cloud Shell is only how you connect. SSH to the VM first:
+
+    ssh -i YOUR_KEY_FILE ubuntu@YOUR_VM_IP      (or opc@ on Oracle Linux)
+
+Your prompt will change to show the VM's name. Then run this script there.
+
+WRONGPLACE
+  exit 1
+fi
+
+if ! command -v sudo >/dev/null; then
+  echo "No sudo on this machine, so this is probably not the VM. See above." >&2
+  exit 1
+fi
+
 say "Working out which Linux this is"
 if command -v apt-get >/dev/null; then
   PKG=apt
