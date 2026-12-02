@@ -21,6 +21,30 @@ const SCHEDULE_KEYS = ['OR', 'OPOR', 'IP', 'OPIP', 'PP', 'DT', 'OPDT'];
 const STALE_AFTER_MS = 60 * 60 * 1000;
 const TERMINATED_LINGER_MS = 3 * 60 * 1000;
 const TRAIL_LENGTH = 12;
+const ASSUMED_KPH = 90;  // only used when Darwin has not forecast the next arrival
+
+function metres(a, b) {
+  const R = 6371000, toR = Math.PI / 180;
+  const dLat = (b[0] - a[0]) * toR, dLon = (b[1] - a[1]) * toR;
+  const h = Math.sin(dLat / 2) ** 2 +
+    Math.cos(a[0] * toR) * Math.cos(b[0] * toR) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+function lineMetres(pts) {
+  let d = 0;
+  for (let i = 1; i < pts.length; i++) d += metres(pts[i - 1], pts[i]);
+  return d;
+}
+
+// Distance from one place to the next, down the rails where we know them.
+function legMetres(from, to, path) {
+  if (path && path.length > 1) return lineMetres(path);
+  if (from && to && from.lat != null && to.lat != null) {
+    return metres([from.lat, from.lon], [to.lat, to.lon]);
+  }
+  return 0;
+}
 
 class DarwinStore {
   constructor({ locations, tocNames = {}, track = null }) {
@@ -30,7 +54,11 @@ class DarwinStore {
     this.trains = new Map(); // rid -> state
     this.changed = new Set();
     this.removed = new Set();
-    this.stats = { messages: 0, schedules: 0, forecasts: 0, unknownLocations: new Map(), xmlSeen: 0 };
+    this.stats = { messages: 0, schedules: 0, forecasts: 0, unknownLocations: new Map(), xmlSeen: 0,
+      // Which child elements the feed actually carries. The published schema
+      // docs are vague about the newer ones, so count them and wire up what
+      // turns up rather than guessing. Exposed by /api/diagnostics.
+      elements: new Map() };
   }
 
   // Mark a train as needing its map payload rebuilt. Everything else reads
@@ -61,9 +89,17 @@ class DarwinStore {
   handle(payload) {
     this.stats.messages++;
     for (const uR of asArray(payload.uR)) {
+      for (const key of Object.keys(uR)) {
+        if (key.startsWith('@') || key === '') continue;
+        this.stats.elements.set(key, (this.stats.elements.get(key) || 0) + 1);
+      }
       for (const s of asArray(uR.schedule)) this.onSchedule(s);
       for (const ts of asArray(uR.TS)) this.onTS(ts);
       for (const d of asArray(uR.deactivated)) this.onDeactivated(d);
+      // Names vary between renderings of the schema, so accept either case.
+      for (const f of asArray(uR.formationLoading ?? uR.FormationLoading)) this.onLoading(f);
+      for (const f of asArray(uR.scheduleFormations ?? uR.ScheduleFormations)) this.onFormation(f);
+      for (const o of asArray(uR.trainOrder ?? uR.TrainOrder)) this.onTrainOrder(o);
     }
   }
 
@@ -120,10 +156,16 @@ class DarwinStore {
       ssd: s.ssd || '',
       cancelled: !!s.cancelReason,
       locs,
+      cancelReason: textOf(s.cancelReason),
       forecast: existing ? existing.forecast : new Map(),
       trail: existing ? existing.trail : [],
       lastSeen: Date.now(),
       terminated: existing ? existing.terminated : false,
+      length: existing ? existing.length : null,
+      coaches: existing ? existing.coaches : null,
+      loading: existing ? existing.loading : null,
+      order: existing ? existing.order : null,
+      lateReason: existing ? existing.lateReason : '',
     });
     this.touch(s.rid);
   }
@@ -135,6 +177,9 @@ class DarwinStore {
     if (!t) return; // forecast for a schedule we have not been sent
     t.lastSeen = Date.now();
 
+    const reason = textOf(ts.LateReason ?? ts.lateReason);
+    if (reason) t.lateReason = reason;
+
     for (const l of asArray(ts.Location)) {
       if (!l || !l.tpl) continue;
       const tpl = String(l.tpl).trim();
@@ -144,14 +189,74 @@ class DarwinStore {
         if (!e || typeof e !== 'object') continue;
         const at = timeOfDay(e.at), et = timeOfDay(e.et);
         if (at != null || et != null) {
-          f[ev] = { ...(f[ev] || {}), ...(at != null ? { at } : {}), ...(et != null ? { et } : {}) };
+          f[ev] = {
+            ...(f[ev] || {}),
+            ...(at != null ? { at } : {}),
+            ...(et != null ? { et } : {}),
+            // Who reported it: TRUST, TD, CIS, Darwin or a human. Worth
+            // showing - a Darwin guess reads differently from a TRUST fact.
+            ...(e.src ? { src: String(e.src) } : {}),
+          };
         }
       }
       const plat = textOf(l.plat);
       if (plat) f.plat = plat;
+      // Platform may be withheld from the public even when Darwin knows it.
+      const pl = l.plat;
+      if (pl && typeof pl === 'object') {
+        f.platSup = pl.platsup === 'true' || pl.cisPlatsup === 'true';
+        f.platConf = pl.conf === 'true' || textOf(pl.conf) === 'true';
+      }
+      if (l.suppr === 'true' || l.suppr === true) f.suppr = true;
+      const len = Number(textOf(l.length) || l.length);
+      if (Number.isFinite(len) && len > 0) { f.length = len; t.length = len; }
       t.forecast.set(tpl, f);
     }
     this.touch(ts.rid);
+  }
+
+  // How full the train is, coach by coach, where the operator provides it.
+  onLoading(fl) {
+    const rid = fl && (fl.rid || fl.RID);
+    const t = rid && this.trains.get(rid);
+    if (!t) return;
+    const coaches = [];
+    for (const c of asArray(fl.Loading ?? fl.loading)) {
+      if (!c) continue;
+      const num = textOf(c.coachNumber) || String(c.coachNumber ?? '').trim();
+      const pct = Number(textOf(c.loadingValue) ?? c.loadingValue);
+      if (Number.isFinite(pct)) coaches.push({ num, pct });
+    }
+    if (!coaches.length) return;
+    t.loading = {
+      tpl: fl.tpl ? String(fl.tpl).trim() : '',
+      coaches,
+      pct: Math.round(coaches.reduce((a, c) => a + c.pct, 0) / coaches.length),
+      at: Date.now(),
+    };
+    this.touch(rid);
+  }
+
+  // Coach-by-coach make-up of the train, when published.
+  onFormation(f) {
+    const rid = f && (f.rid || f.RID);
+    const t = rid && this.trains.get(rid);
+    if (!t) return;
+    const coaches = asArray(f.coaches ?? f.Coaches);
+    const n = coaches.length || asArray(f.Coach ?? f.coach).length;
+    if (n > 0) { t.coaches = n; this.touch(rid); }
+  }
+
+  // Which end of the platform the train will be at.
+  onTrainOrder(o) {
+    const tpl = o && o.tpl ? String(o.tpl).trim() : '';
+    if (!tpl) return;
+    for (const key of ['first', 'second', 'third']) {
+      const slot = o[key];
+      const rid = slot && (slot.rid || (slot.train && slot.train.rid));
+      const t = rid && this.trains.get(rid);
+      if (t) { t.order = { tpl, place: key, plat: textOf(o.plat) }; this.touch(rid); }
+    }
   }
 
   onDeactivated(d) {
@@ -204,6 +309,7 @@ class DarwinStore {
     const toEpoch = secs => ssdToEpoch(t.ssd, secs);
     const first = placed[0];
     let from = null, to = null, dep = null, run = 0, event = '', platform = '', path = null;
+    let legId = '';
     let terminated = t.terminated;
 
     if (lastIdx === -1) {
@@ -214,11 +320,16 @@ class DarwinStore {
       const here = line[lastIdx];
       platform = here.plat;
       const moving = here.actualDepart != null;
-      // Walk forward to the next location we can actually draw.
+      // The next place we can draw. Deliberately not filtered on time: if a
+      // stop whose timetabled time has already gone by is skipped, a later
+      // revised estimate puts it back in play and the train snaps backwards
+      // onto a shorter leg, taking a different route through the junctions.
+      // The target must depend only on how far the train has reported, so it
+      // changes exactly once per leg.
       let next = null;
       if (moving) {
         for (let j = lastIdx + 1; j < line.length; j++) {
-          if (line[j].place && line[j].arriveBest != null && line[j].arriveBest > here.actualDepart) { next = line[j]; break; }
+          if (line[j].place) { next = line[j]; break; }
         }
       }
       const herePlace = here.place || [...placed].reverse().find(p => p.sort <= here.sort) || first;
@@ -227,8 +338,15 @@ class DarwinStore {
       if (next) {
         to = next.place;
         dep = toEpoch(here.actualDepart);
-        run = Math.max(30000, toEpoch(next.arriveBest) - dep);
         if (this.track) path = this.track.route('tiploc', herePlace.tpl, next.place.tpl);
+        const due = next.arriveBest != null ? toEpoch(next.arriveBest) : null;
+        // A forecast arrival that is already in the past would mean an
+        // instant hop, so fall back to a plain distance-over-speed guess.
+        run = due != null && due > dep + 20000
+          ? due - dep
+          : Math.min(30 * 60000, Math.max(60000,
+              legMetres(herePlace, next.place, path) / (ASSUMED_KPH / 3.6) * 1000));
+        legId = `${herePlace.tpl}>${next.place.tpl}@${dep}`;
       } else if (!moving && lastIdx === line.length - 1) {
         terminated = true;
       }
@@ -283,9 +401,117 @@ class DarwinStore {
       dep,
       run,
       path,
+      legId,
       last: lastIdx >= 0 ? toEpoch(line[lastIdx].best) : null,
       term: terminated,
       trail: t.trail,
+    };
+  }
+
+  // Per-leg distances down the rails, worked out once per train. A long
+  // journey is fifty-odd A* searches the first time and nothing thereafter,
+  // and this only runs when somebody opens a train.
+  legDistances(t, placed) {
+    if (t._legM && t._legM.n === placed.length) return t._legM;
+    const each = [];
+    for (let i = 1; i < placed.length; i++) {
+      const a = placed[i - 1], b = placed[i];
+      const path = this.track ? this.track.route('tiploc', a.tpl, b.tpl) : null;
+      each.push(legMetres(a.place, b.place, path));
+    }
+    t._legM = { n: placed.length, each, total: each.reduce((x, y) => x + y, 0) };
+    return t._legM;
+  }
+
+  // Everything known about one train. Built on demand for the panel, so it
+  // can be as full as it likes without weighing down the map feed.
+  detail(rid) {
+    const t = this.trains.get(rid);
+    if (!t) return null;
+    const line = this.timeline(t);
+    const toEpoch = secs => (secs == null ? null : ssdToEpoch(t.ssd, secs));
+
+    let lastIdx = -1;
+    for (let i = 0; i < line.length; i++) {
+      if (line[i].actualDepart != null || line[i].actualArrive != null) lastIdx = i;
+    }
+
+    // OP* are operational points the public timetable does not show; PP is a
+    // passing point. Everything else is a station the train calls at.
+    const PASSING = new Set(['PP', 'OPOR', 'OPIP', 'OPDT']);
+    const calls = line.map((l, i) => {
+      const f = t.forecast.get(l.tpl) || {};
+      const src = (f.dep && f.dep.src) || (f.arr && f.arr.src) || (f.pass && f.pass.src) || '';
+      return {
+        tpl: l.tpl,
+        name: l.place ? l.place.name : l.tpl,
+        placed: !!l.place,
+        passing: PASSING.has(l.kind),
+        cancelled: !!l.cancelled,
+        suppressed: !!f.suppr,
+        plat: f.platSup ? '' : (l.plat || ''),
+        platConfirmed: !!f.platConf,
+        schedArr: toEpoch(l.schedArr), schedDep: toEpoch(l.schedDep), schedPass: toEpoch(l.schedPass),
+        estArr: toEpoch(l.arr.et), estDep: toEpoch(l.dep.et), estPass: toEpoch(l.pass.et),
+        actArr: toEpoch(l.arr.at), actDep: toEpoch(l.dep.at), actPass: toEpoch(l.pass.at),
+        src,
+        done: i <= lastIdx,
+        here: i === lastIdx,
+      };
+    });
+
+    const placed = line.filter(l => l.place);
+    const dist = this.legDistances(t, placed);
+    // How much of the journey is behind the train.
+    let doneM = 0;
+    const lastPlacedPos = lastIdx < 0 ? -1
+      : placed.findIndex(p => p === line[lastIdx]);
+    for (let i = 0; i < Math.max(0, lastPlacedPos); i++) doneM += dist.each[i];
+
+    const first = line[0], final = line[line.length - 1];
+    const startedAt = toEpoch(first && (first.actualDepart ?? first.actualArrive));
+    const lastReport = lastIdx >= 0 ? toEpoch(line[lastIdx].best) : null;
+    const elapsedMs = startedAt && lastReport ? lastReport - startedAt : 0;
+    const stops = line.filter(l => !PASSING.has(l.kind)).length;
+
+    const payload = this.payload(t);
+    return {
+      feed: 'darwin',
+      id: t.rid,
+      hc: t.hc,
+      uid: t.uid,
+      ssd: t.ssd,
+      toc: t.toc,
+      tocName: t.tocName,
+      cat: t.category,
+      status: payload ? payload.status : 'ON TIME',
+      var: payload ? payload.var : 0,
+      ev: payload ? payload.ev : '',
+      cancelled: !!t.cancelled,
+      cancelReasonCode: t.cancelReason || '',
+      lateReasonCode: t.lateReason || '',
+      terminated: !!t.terminated,
+      origin: first ? { name: first.place ? first.place.name : first.tpl,
+                        sched: toEpoch(first.schedDep ?? first.best),
+                        act: toEpoch(first.actualDepart) } : null,
+      destination: final ? { name: final.place ? final.place.name : final.tpl,
+                             sched: toEpoch(final.schedArr ?? final.best),
+                             est: toEpoch(final.arr.et ?? final.arr.at) } : null,
+      position: payload ? { from: payload.from, to: payload.to, plat: payload.plat,
+                            dep: payload.dep, run: payload.run } : null,
+      stops,
+      callsTotal: line.length,
+      callsDone: lastIdx + 1,
+      distanceM: Math.round(dist.total),
+      distanceDoneM: Math.round(doneM),
+      elapsedMs,
+      avgKph: elapsedMs > 60000 ? Math.round(doneM / 1000 / (elapsedMs / 3600000)) : null,
+      length: t.length || null,
+      coaches: t.coaches || null,
+      loading: t.loading || null,
+      order: t.order || null,
+      lastSeen: t.lastSeen,
+      calls,
     };
   }
 

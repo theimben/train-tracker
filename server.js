@@ -100,7 +100,19 @@ const server = http.createServer((req, res) => {
       ...store.summary(),
       breakdown: store.breakdown ? store.breakdown() : null,
       topUnknownLocations: store.topUnknown ? store.topUnknown() : null,
+      // What the feed is actually sending, so optional Push Port elements can
+      // be wired up against reality rather than the schema notes.
+      elementsSeen: store.stats && store.stats.elements
+        ? Object.fromEntries([...store.stats.elements].sort((a, b) => b[1] - a[1])) : null,
     }, null, 2));
+  }
+  // Everything known about one train, fetched when the panel opens it. Kept
+  // off the websocket so the map feed stays small.
+  if (p.startsWith('/api/train/')) {
+    const id = p.slice('/api/train/'.length);
+    const d = store.detail ? store.detail(id) : null;
+    res.writeHead(d ? 200 : 404, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify(d || { error: 'not found' }));
   }
   if (p === '/api/status') {
     res.writeHead(200, { 'Content-Type': 'application/json' });

@@ -51,7 +51,19 @@ input[type="search"]:focus, select:focus { outline: 2px solid var(--accent); out
 .legend { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; font-size: 13px; }
 .legend i { display: inline-block; width: 11px; height: 11px; border-radius: 50%; background: var(--c); border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.15); margin-right: 8px; vertical-align: -1px; }
 
-#details { border-top: 1px solid var(--line); padding-top: 14px; }
+/* Selected train. Its own panel on the right: a full calling pattern does
+   not fit the 300px control column. */
+#train {
+  position: absolute; top: 12px; right: 12px; bottom: 12px; z-index: 1000;
+  width: 340px; max-width: calc(100vw - 24px);
+  padding: 16px; overflow-y: auto;
+  background: var(--panel); border-radius: 12px;
+  box-shadow: 0 4px 24px rgba(20, 30, 45, 0.18);
+}
+#train h3 {
+  font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em;
+  color: var(--muted); margin: 18px 0 8px; font-weight: 600;
+}
 .d-head { display: flex; align-items: baseline; justify-content: space-between; }
 .d-hc { font-size: 28px; font-weight: 750; letter-spacing: 0.02em; font-variant-numeric: tabular-nums; }
 .d-close { border: 0; background: none; font-size: 20px; cursor: pointer; color: var(--muted); padding: 0 4px; }
@@ -60,7 +72,7 @@ input[type="search"]:focus, select:focus { outline: 2px solid var(--accent); out
 .d-rows { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; font-size: 13px; margin-top: 12px; }
 .d-rows dt { color: var(--muted); }
 .d-rows dd { margin: 0; }
-.d-progress { height: 4px; background: var(--line); border-radius: 2px; margin-top: 12px; overflow: hidden; }
+.d-progress { height: 4px; background: var(--line); border-radius: 2px; margin: 10px 0 12px; overflow: hidden; }
 .d-progress > div { height: 100%; background: var(--accent); }
 
 footer { margin-top: auto; font-size: 12px; color: var(--muted); display: grid; gap: 6px; }
@@ -70,4 +82,49 @@ footer .credit { font-size: 11px; opacity: 0.85; }
 
 @media (max-width: 640px) {
   #panel { top: auto; left: 8px; right: 8px; bottom: 8px; width: auto; max-height: 45vh; }
+}
+
+/* ---- selected train ---- */
+.d-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.pill.ghost { background: none; color: var(--muted); border: 1px solid var(--line); }
+.d-od { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; font-size: 14px; margin-top: 14px; }
+.d-od .t { font-variant-numeric: tabular-nums; color: var(--muted); }
+.d-od .p { font-weight: 600; }
+.d-note { font-size: 13px; line-height: 1.45; margin: 10px 0 0; }
+.d-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.bars { display: grid; gap: 3px; margin-top: 8px; }
+.bar { display: grid; grid-template-columns: 28px 1fr auto; gap: 8px; align-items: center; font-size: 12px; }
+.bar .track { display: block; height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; }
+.bar .fill { display: block; height: 100%; background: var(--accent); }
+.bar .fill.busy { background: var(--late2); }
+.bar .fill.full { background: var(--late3); }
+
+.calls { list-style: none; margin: 0; padding: 0; font-size: 13px; }
+.calls li {
+  display: grid; grid-template-columns: 52px 1fr auto; gap: 8px;
+  padding: 4px 0; border-bottom: 1px solid var(--line); align-items: baseline;
+}
+.calls li:last-child { border-bottom: 0; }
+.calls .time { font-variant-numeric: tabular-nums; color: var(--muted); }
+.calls li.done .time { color: var(--ink); }
+.calls li.here { background: #eef4fd; margin: 0 -6px; padding-left: 6px; padding-right: 6px; border-radius: 6px; }
+.calls li.here .nm { font-weight: 700; }
+.calls li.pass .nm { color: var(--muted); font-style: italic; }
+.calls li.cancelled .nm { text-decoration: line-through; color: var(--muted); }
+.calls .nm { min-width: 0; overflow-wrap: anywhere; }
+.calls .pl { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.calls em { font-style: normal; font-weight: 700; font-size: 11px; }
+.calls em.late { color: var(--late2); }
+.calls em.early { color: var(--ontime); }
+.d-toggle {
+  background: none; border: 1px solid var(--line); border-radius: 6px;
+  font: inherit; font-size: 12px; color: var(--muted); padding: 3px 8px; cursor: pointer;
+}
+.d-ids { font-size: 11px; color: var(--muted); margin-top: 14px; line-height: 1.6; }
+.d-ids code { font-size: 11px; }
+
+/* The controls already sit along the bottom on a narrow screen, so the
+   selected train takes the top. */
+@media (max-width: 900px) {
+  #train { top: 8px; left: 8px; right: 8px; bottom: auto; width: auto; max-height: 45vh; }
 }

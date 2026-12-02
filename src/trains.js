@@ -188,9 +188,39 @@ class TrainStore {
       dep: t.departedAt,
       run: t.runTimeMs,
       path,
+      // Changes only when the train reports somewhere new, so the browser can
+      // tell a genuine new leg from a revised estimate for the current one.
+      legId: t.to ? `${t.from.stanox}>${t.to.stanox}@${t.departedAt}` : '',
       last: t.lastReportAt,
       term: t.terminated,
       trail: t.trail,
+    };
+  }
+
+  // Train Movements carries far less than Darwin: no calling pattern, no
+  // formation, no loading. Report what there is in the same shape so the
+  // panel can render either feed.
+  detail(id) {
+    const t = this.trains.get(id);
+    if (!t) return null;
+    const s = this.serialise(t);
+    return {
+      feed: 'trust',
+      id: t.id,
+      hc: t.headcode,
+      uid: '',
+      toc: t.toc,
+      tocName: t.tocName,
+      cat: t.category,
+      status: t.status,
+      var: t.variation,
+      ev: t.event,
+      terminated: !!t.terminated,
+      origin: t.origin ? { name: t.origin.name, sched: null, act: t.originDep } : null,
+      destination: null,
+      position: s ? { from: s.from, to: s.to, plat: s.plat, dep: s.dep, run: s.run } : null,
+      lastSeen: t.lastSeen,
+      calls: [],
     };
   }
 
