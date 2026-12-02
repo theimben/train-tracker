@@ -15,13 +15,16 @@
   map.fitBounds([[49.9, -6.4], [58.7, 1.8]], { paddingTopLeft: [320, 0] });
 
   // Standard OpenStreetMap tiles: no API key needed. (CARTO's basemaps now
-  // require one and serve an "API KEY REQUIRED" image without it.)
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 19,
+  // require one and serve an "API KEY REQUIRED" image without it.) OSM draws
+  // trunk and primary roads in orange, which at country zoom is louder than
+  // anything on rails, so the background is muted by default and can be
+  // turned down further or off entirely.
+  const baseLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19, className: 'base-tiles',
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
   }).addTo(map);
 
-  L.tileLayer('https://{s}.tiles.openrailwaymap.org/standard/{z}/{x}/{y}.png', {
+  const railLayer = L.tileLayer('https://{s}.tiles.openrailwaymap.org/standard/{z}/{x}/{y}.png', {
     maxZoom: 19, subdomains: 'abc', opacity: 0.75,
     attribution: 'Railway overlay &copy; <a href="https://www.openrailwaymap.org/">OpenRailwayMap</a> (CC-BY-SA)',
   }).addTo(map);
@@ -825,6 +828,40 @@
     $('lines-none').onclick = () => setAllLines(false);
   }
   loadLines();
+
+  // ---------- how busy the background is ----------
+  const MAP_KEY = 'traintracker.basemap', RAIL_KEY = 'traintracker.railmap';
+  function applyBasemap(mode) {
+    if (mode === 'none') {
+      if (map.hasLayer(baseLayer)) map.removeLayer(baseLayer);
+      return;
+    }
+    if (!map.hasLayer(baseLayer)) baseLayer.addTo(map);
+    // Re-adding builds a fresh container, so the class goes on afterwards.
+    const el = baseLayer.getContainer();
+    if (el) el.classList.toggle('muted', mode === 'muted');
+  }
+  function applyRail(on) {
+    if (on && !map.hasLayer(railLayer)) railLayer.addTo(map);
+    if (!on && map.hasLayer(railLayer)) map.removeLayer(railLayer);
+  }
+  let basemap = 'muted', railOn = true;
+  try {
+    basemap = localStorage.getItem(MAP_KEY) || 'muted';
+    railOn = localStorage.getItem(RAIL_KEY) !== 'off';
+  } catch { /* fine */ }
+  $('basemap').value = basemap;
+  $('railmap').checked = railOn;
+  applyBasemap(basemap);
+  applyRail(railOn);
+  $('basemap').addEventListener('change', e => {
+    applyBasemap(e.target.value);
+    try { localStorage.setItem(MAP_KEY, e.target.value); } catch { /* fine */ }
+  });
+  $('railmap').addEventListener('change', e => {
+    applyRail(e.target.checked);
+    try { localStorage.setItem(RAIL_KEY, e.target.checked ? 'on' : 'off'); } catch { /* fine */ }
+  });
 
   $('cats').addEventListener('change', e => {
     if (e.target.checked) filters.cats.add(e.target.value); else filters.cats.delete(e.target.value);

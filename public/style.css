@@ -199,3 +199,7 @@ footer .credit { font-size: 11px; opacity: 0.85; }
 .chip.unavailable { opacity: 0.45; }
 .chip.unavailable input { pointer-events: none; }
 .note { font-size: 11px; color: var(--muted); line-height: 1.45; margin: 8px 0 0; }
+
+/* OSM's roads shout at country zoom. Drain the colour out of the background
+   so the trains and the railway are what the eye lands on. */
+.base-tiles.muted { filter: grayscale(0.92) brightness(1.08) contrast(0.88); }
