@@ -36,6 +36,12 @@
   const trains = new Map(); // id -> { data, marker }
   let clockOffset = 0;      // serverTime - clientTime
   let selectedId = null;
+  let selectedLine = null;
+  let lineTimer = null;
+  let lineSig = null;
+  // Leaflet fires a layer's click and then the map's. Without this the map
+  // handler would close the panel the layer just opened.
+  let layerClickAt = 0;
   let feed = 'trust';
   const filters = { cats: new Set(['passenger', 'freight', 'other']), toc: '', search: '' };
   const $ = id => document.getElementById(id);
@@ -151,7 +157,7 @@
         radius: radius(), weight: 1.5, color: '#fff', fillOpacity: 0.95, fillColor: colourFor(t),
       });
       marker.bindTooltip('', { className: 'hc-tip', direction: 'top', offset: [0, -6] });
-      marker.on('click', () => select(marker._trainId));
+      marker.on('click', () => { layerClickAt = performance.now(); select(marker._trainId); });
       entry.marker = marker;
       trains.set(t.id, entry);
     }
@@ -176,6 +182,31 @@
     const shown = trainLayer.hasLayer(entry.marker);
     if (show && !shown) trainLayer.addLayer(entry.marker);
     if (!show && shown) trainLayer.removeLayer(entry.marker);
+  }
+
+  // Darwin is the passenger information feed: it carries no freight at all,
+  // so the Freight filter can only ever come up empty. Say that plainly
+  // rather than leaving someone to wonder why the map went blank.
+  let seenTotal = 0;
+  const seenCats = new Set();
+  function checkCategories() {
+    for (const { data } of trains.values()) seenCats.add(data.cat);
+    seenTotal = Math.max(seenTotal, trains.size);
+    if (seenTotal < 150) return;        // too early to conclude anything
+    const missing = [];
+    for (const cb of $('cats').querySelectorAll('input')) {
+      const gone = !seenCats.has(cb.value);
+      cb.closest('.chip').classList.toggle('unavailable', gone);
+      if (gone) missing.push(cb.parentElement.textContent.trim().toLowerCase());
+    }
+    const note = $('cat-note');
+    if (!missing.length) { note.hidden = true; return; }
+    note.hidden = false;
+    note.textContent = feed === 'darwin'
+      ? `No ${missing.join(' or ')} here: Darwin is the passenger information feed, `
+        + 'so it carries passenger services and empty stock only. Freight runs on the '
+        + 'Network Rail Train Movements feed instead.'
+      : `Nothing ${missing.join(' or ')} is being reported at the moment.`;
   }
 
   function refreshAll() {
@@ -245,6 +276,19 @@
   // and take the actual, the estimate and the timetable all from that same
   // event. Comparing a departure against an arrival timetable reads as a
   // minute or two of delay that is not there.
+  // CIF service categories, as Darwin passes them through. Only the ones
+  // worth naming; anything else is shown as its raw code.
+  const SERVICE = {
+    OO: 'Ordinary passenger', XX: 'Express passenger', XZ: 'Sleeper',
+    XD: 'Sleeper (Europe)', XI: 'International', XC: 'Channel Tunnel',
+    OL: 'Metro service', OU: 'Unadvertised passenger', XU: 'Unadvertised express',
+    OS: 'Staff train', BR: 'Replacement bus', BS: 'Timetabled bus', SS: 'Ship',
+    EE: 'Empty coaching stock', EL: 'Empty stock, metro', ES: 'Empty stock and staff',
+    JJ: 'Postal', PM: 'Parcels', PP: 'Parcels', PV: 'Empty parcels stock',
+    DD: 'Departmental', DH: 'Civil engineer', DT: 'Test train', DQ: 'Stores',
+    ZB: 'Locomotive and brake van', ZZ: 'Light locomotive',
+  };
+
   function callEvent(c, isOrigin) {
     for (const k of isOrigin ? ['Dep', 'Pass', 'Arr'] : ['Arr', 'Pass', 'Dep']) {
       const act = c['act' + k], est = c['est' + k], sch = c['sched' + k];
@@ -263,6 +307,11 @@
   function select(id) {
     selectedId = id;
     clearTimeout(detailTimer);
+    if (id && selectedLine) {
+      selectedLine = null;
+      clearTimeout(lineTimer);
+      for (const o of lineObjs.values()) o.poly.setStyle({ weight: 3, opacity: 0.8 });
+    }
     if (!id || !trains.has(id)) {
       selectionLayer.clearLayers();
       for (const { marker } of trains.values()) marker.setStyle({ weight: 1.5, color: '#fff' });
@@ -318,6 +367,50 @@
     if (selectedId === id) detailTimer = setTimeout(() => fetchDetail(id), 15000);
   }
 
+  // The whole route as a strip, stations spaced by how far apart they
+  // actually are, with the train's own dot sitting between them.
+  function routeStrip(d, entry) {
+    const calls = d.calls.filter(c => !c.passing || c.here);
+    if (calls.length < 2 || !d.distanceM) return '';
+    const total = d.distanceM;
+    const H = Math.max(200, Math.min(760, calls.length * 26));
+    const y = c => (c.atM / total) * H;
+
+    // Where the train is: the last place it reported, plus however far it has
+    // got along the leg from there.
+    const hereIdx = calls.findIndex(c => c.here);
+    let posM = hereIdx >= 0 ? calls[hereIdx].atM : 0;
+    if (hereIdx >= 0 && hereIdx + 1 < calls.length && entry.data.to) {
+      posM += progressFor(entry) * (calls[hereIdx + 1].atM - calls[hereIdx].atM);
+    }
+    const posY = (Math.min(posM, total) / total) * H;
+
+    // Always label the ends, where it is and where it is going next; fill in
+    // the rest only where there is room.
+    const forced = new Set([0, calls.length - 1, hereIdx, hereIdx + 1].filter(i => i >= 0));
+    let lastY = -99;
+    const rows = calls.map((c, i) => {
+      const cy = y(c);
+      const show = forced.has(i) || cy - lastY >= 15;
+      if (!show) return `<i class="tick" style="top:${cy.toFixed(1)}px"></i>`;
+      lastY = cy;
+      const { act, est, sch } = callEvent(c, i === 0);
+      const cls = ['stop', c.done ? 'done' : '', c.here ? 'here' : '', c.cancelled ? 'off' : ''].join(' ');
+      return `<i class="tick big" style="top:${cy.toFixed(1)}px"></i>
+        <span class="${cls}" style="top:${cy.toFixed(1)}px">
+          <b>${fmtTime(act ?? est ?? sch)}</b> ${esc(c.name)} ${diffChip(act ?? est, sch)}
+        </span>`;
+    }).join('');
+
+    return `<h3>Route</h3>
+      <div class="strip" style="height:${H + 16}px">
+        <span class="rail"></span>
+        <span class="rail run" id="t-run" style="height:${posY.toFixed(1)}px"></span>
+        ${rows}
+        <span class="here-dot" id="t-dot" style="top:${posY.toFixed(1)}px"></span>
+      </div>`;
+  }
+
   function renderTrain() {
     const entry = trains.get(selectedId);
     if (!entry) return;
@@ -363,6 +456,8 @@
     }
     html += `<p class="d-sub">Last report: ${t.ev ? esc(t.ev.toLowerCase()) + ', ' : ''}<span id="t-ago">${ago(t.last)}</span></p>`;
 
+    if (d) html += routeStrip(d, entry);
+
     // The journey as a whole.
     if (d && d.distanceM) {
       const pctRun = d.distanceM ? Math.round(100 * d.distanceDoneM / d.distanceM) : 0;
@@ -379,9 +474,10 @@
     }
 
     // Formation: how long the train is and how full, where published.
-    if (d && (d.length || d.coaches || d.loading || d.order)) {
+    if (d && (d.length || d.coaches || d.loading || d.order || d.trainCat)) {
       html += `<h3>The train</h3><div class="d-od">
         ${d.length || d.coaches ? `<span class="t">Length</span><span>${d.length || d.coaches} coaches</span>` : ''}
+        ${d.trainCat ? `<span class="t">Service</span><span>${esc(SERVICE[d.trainCat] || d.trainCat)}</span>` : ''}
         ${d.order ? `<span class="t">Stops</span><span>at the ${
           { first: 'front', second: 'middle', third: 'rear' }[d.order.place] || d.order.place
         } of the platform</span>` : ''}
@@ -444,12 +540,291 @@
     const t = entry.data;
     const bar = $('t-bar'), agoEl = $('t-ago'), next = $('t-next');
     if (bar) bar.style.width = `${(progressFor(entry) * 100).toFixed(1)}%`;
+    const dot = $('t-dot'), run = $('t-run');
+    if (dot && run && detail && detail.id === selectedId && detail.distanceM) {
+      const calls = detail.calls.filter(c => !c.passing || c.here);
+      const i = calls.findIndex(c => c.here);
+      if (i >= 0) {
+        const H = Math.max(200, Math.min(760, calls.length * 26));
+        let posM = calls[i].atM;
+        if (i + 1 < calls.length && t.to) posM += progressFor(entry) * (calls[i + 1].atM - calls[i].atM);
+        const posY = (Math.min(posM, detail.distanceM) / detail.distanceM) * H;
+        dot.style.top = `${posY.toFixed(1)}px`;
+        run.style.height = `${posY.toFixed(1)}px`;
+      }
+    }
     if (agoEl) agoEl.textContent = ago(t.last);
     if (next && t.to) {
       const dueIn = Math.max(0, Math.round((t.dep + t.run - now()) / 60000));
       next.textContent = `Next: ${t.to.n}${dueIn > 0 ? `, about ${dueIn} min` : ', any moment'}`;
     }
   }
+
+  // ---------- named lines ----------
+  // These share the map's own canvas rather than getting a pane of their own.
+  // Leaflet hit-tests each canvas separately and the topmost one takes every
+  // pointer event, so a lines canvas underneath the trains would never see a
+  // mouse at all. In one canvas Leaflet walks the layers from the top down,
+  // which also gives the behaviour we want where the two overlap: the train
+  // wins, and the line is only picked up in the gaps between trains.
+  const lineLayer = L.layerGroup().addTo(map);
+  const lineObjs = new Map();   // id -> { def, poly }
+  const LINES_KEY = 'traintracker.lines';
+
+  let shownLines = new Set();
+  try { shownLines = new Set(JSON.parse(localStorage.getItem(LINES_KEY) || '[]')); } catch { /* fine */ }
+  const rememberLines = () => {
+    try { localStorage.setItem(LINES_KEY, JSON.stringify([...shownLines])); } catch { /* fine */ }
+  };
+
+  // Pushed behind every train, both for drawing and for hit testing.
+  function showLine(o) {
+    lineLayer.addLayer(o.poly);
+    lineLayer.addLayer(o.hit);
+    o.poly.bringToBack();
+    o.hit.bringToBack();
+  }
+
+  function setLine(id, on) {
+    const o = lineObjs.get(id);
+    if (!o) return;
+    if (on) { showLine(o); shownLines.add(id); }
+    else { lineLayer.removeLayer(o.poly); lineLayer.removeLayer(o.hit); shownLines.delete(id); }
+  }
+
+  function setAllLines(on) {
+    for (const id of lineObjs.keys()) setLine(id, on);
+    for (const cb of $('lines').querySelectorAll('input')) cb.checked = on;
+    rememberLines();
+  }
+
+  // ---- which trains are running on a line ----
+  // Distance to the nearest path point, so the path is first densified to a
+  // point every kilometre: simplification leaves long straight runs as a
+  // single segment, and a train halfway along one would otherwise look far
+  // from the line.
+  const CELL = 0.05;            // degrees of latitude, about 5.5 km
+  const NEAR_KM = 2.5;          // how close counts as "on this line"
+  const cellKey = (la, lo) => `${Math.round(la / CELL)}:${Math.round(lo / CELL)}`;
+
+  function lineIndex(o) {
+    if (o.index) return o.index;
+    const m = new Map();
+    const add = p => {
+      const k = cellKey(p[0], p[1]);
+      let a = m.get(k);
+      if (!a) m.set(k, a = []);
+      a.push(p);
+    };
+    const path = o.def.path;
+    for (let i = 0; i < path.length; i++) {
+      add(path[i]);
+      if (i + 1 >= path.length) continue;
+      const [la1, lo1] = path[i], [la2, lo2] = path[i + 1];
+      const km = Math.hypot((la2 - la1) * 111.32,
+        (lo2 - lo1) * 111.32 * Math.cos(la1 * Math.PI / 180));
+      const steps = Math.floor(km);
+      for (let k = 1; k <= steps; k++) {
+        const t = k / (steps + 1);
+        add([la1 + (la2 - la1) * t, lo1 + (lo2 - lo1) * t]);
+      }
+    }
+    o.index = m;
+    return m;
+  }
+
+  function distanceToLine(o, lat, lon) {
+    const m = lineIndex(o);
+    const ca = Math.round(lat / CELL), cb = Math.round(lon / CELL);
+    let best = Infinity;
+    for (let a = ca - 1; a <= ca + 1; a++) {
+      for (let b = cb - 1; b <= cb + 1; b++) {
+        const arr = m.get(`${a}:${b}`);
+        if (!arr) continue;
+        for (const p of arr) {
+          const dy = (p[0] - lat) * 111.32;
+          const dx = (p[1] - lon) * 111.32 * Math.cos(lat * Math.PI / 180);
+          const d = Math.hypot(dx, dy);
+          if (d < best) best = d;
+        }
+      }
+    }
+    return best;
+  }
+
+  function trainsOnLine(o) {
+    const out = [];
+    for (const entry of trains.values()) {
+      if (!visible(entry.data)) continue;
+      const p = entry.marker.getLatLng();
+      const d = distanceToLine(o, p.lat, p.lng);
+      if (d <= NEAR_KM) out.push({ t: entry.data, d });
+    }
+    // Worst delay first: that is what someone looking at a line wants to see.
+    out.sort((a, b) => (b.t.var - a.t.var) || a.t.hc.localeCompare(b.t.hc));
+    return out;
+  }
+
+  function selectLine(id) {
+    if (selectedId) select(null);
+    selectedLine = id;
+    for (const [lid, o] of lineObjs) {
+      o.poly.setStyle({ weight: lid === id ? 6 : 3, opacity: lid === id ? 1 : 0.8 });
+    }
+    clearTimeout(lineTimer);
+    lineSig = null;
+    if (!id) { trainPanel.hidden = true; return; }
+    trainPanel.hidden = false;
+    renderLine();
+  }
+
+  function renderLine() {
+    const o = lineObjs.get(selectedLine);
+    if (!o) return;
+    const d = o.def;
+    const list = trainsOnLine(o);
+    const late = list.filter(x => x.t.var > 0);
+    const early = list.filter(x => x.t.var < 0);
+    const worst = late.length ? Math.max(...late.map(x => x.t.var)) : 0;
+    const avgLate = late.length
+      ? Math.round(late.reduce((a, x) => a + x.t.var, 0) / late.length) : 0;
+    const onTimePct = list.length
+      ? Math.round(100 * (list.length - late.length) / list.length) : null;
+
+    // Who is running on it, busiest first.
+    const ops = new Map();
+    for (const x of list) {
+      const k = x.t.tocName || x.t.toc || 'Unknown';
+      ops.set(k, (ops.get(k) || 0) + 1);
+    }
+    const opList = [...ops].sort((a, b) => b[1] - a[1]);
+    const kinds = new Map();
+    for (const x of list) kinds.set(x.t.cat, (kinds.get(x.t.cat) || 0) + 1);
+
+    // The panel refreshes while it is open. Rebuilding it every few seconds
+    // would throw away the scroll position and reorder the rows under the
+    // pointer, so the markup is only rebuilt when the set of trains changes;
+    // otherwise the existing rows are updated where they stand.
+    const sig = list.map(x => x.t.id).sort().join('|');
+    if (sig === lineSig) {
+      for (const x of list) {
+        const li = trainPanel.querySelector(`.online li[data-id="${CSS.escape(x.t.id)}"]`);
+        if (!li) continue;
+        li.querySelector('.st').textContent = statusText(x.t);
+        li.querySelector('.dot').style.setProperty('--c', colourFor(x.t));
+      }
+      const pill = trainPanel.querySelector('.d-pills .pill:last-child');
+      if (pill && onTimePct !== null && /on time$/.test(pill.textContent)) {
+        pill.textContent = `${onTimePct}% on time`;
+      }
+    } else {
+      lineSig = sig;
+      trainPanel.innerHTML = `
+      <div class="d-head">
+        <span class="d-line-name" style="--c:${esc(d.colour)}">${esc(d.name)}</span>
+        <button class="d-close" title="Close" aria-label="Close">&times;</button>
+      </div>
+      <div class="d-toc">${esc(d.between)}</div>
+      <div class="d-pills">
+        <span class="pill" style="--c:${esc(d.colour)}">${Math.round(d.metres / 1609.344)} miles</span>
+        <span class="pill ghost">${list.length} train${list.length === 1 ? '' : 's'}</span>
+        ${onTimePct !== null ? `<span class="pill" style="--c:${
+          onTimePct >= 90 ? 'var(--ontime)' : onTimePct >= 70 ? 'var(--late1)' : 'var(--late2)'
+        }">${onTimePct}% on time</span>` : ''}
+        ${d.approx ? '<span class="pill ghost">partly approximate</span>' : ''}
+      </div>
+
+      <h3>The line</h3>
+      <div class="d-od">
+        <span class="t">Length</span><span>${Math.round(d.metres / 1609.344)} miles
+          (${Math.round(d.metres / 1000)} km) end to end</span>
+        <span class="t">Via</span><span>${d.stops} principal station${d.stops === 1 ? '' : 's'}</span>
+        ${list.length ? `<span class="t">Punctual</span><span>${
+          list.length - late.length} of ${list.length}${early.length ? `, ${early.length} running early` : ''}</span>` : ''}
+        ${late.length ? `<span class="t">Delays</span><span>${late.length} late, ${
+          avgLate} min on average, worst ${worst} min</span>` : ''}
+      </div>
+
+      ${opList.length ? `<h3>Operators</h3><div class="d-od">${opList.map(([n, c]) =>
+        `<span class="t">${c}</span><span>${esc(n)}</span>`).join('')}</div>` : ''}
+
+      ${kinds.size > 1 ? `<p class="d-sub">${[...kinds].map(([k, c]) =>
+        `${c} ${k === 'other' ? 'empty stock / other' : k}`).join(' · ')}</p>` : ''}
+
+      ${list.length ? `<h3>Running now</h3><ul class="online">${list.map(x => `
+        <li data-id="${esc(x.t.id)}">
+          <span class="dot" style="--c:${colourFor(x.t)}"></span>
+          <span class="hc">${esc(x.t.hc)}</span>
+          <span class="op">${esc(x.t.tocName || x.t.toc || '—')}</span>
+          <span class="st">${esc(statusText(x.t))}</span>
+        </li>`).join('')}</ul>`
+        : `<p class="d-note">Nothing on this stretch at the moment. Trains appear
+           here as soon as they report, and the filters on the left apply.</p>`}
+
+      <p class="d-sub">A train counts as on the line when it is within
+        ${NEAR_KM} km of it, so it may be sharing the tracks rather than
+        running the whole route.</p>`;
+
+      trainPanel.querySelector('.d-close').onclick = () => selectLine(null);
+      for (const li of trainPanel.querySelectorAll('.online li')) {
+        li.onclick = () => {
+          const entry = trains.get(li.dataset.id);
+          if (!entry) return;
+          map.setView(entry.marker.getLatLng(), Math.max(map.getZoom(), 9));
+          select(li.dataset.id);
+        };
+      }
+    }
+    // Trains move, so keep the list fresh while it is open.
+    lineTimer = setTimeout(renderLine, 5000);
+  }
+
+  async function loadLines() {
+    let defs;
+    try {
+      const r = await fetch('/api/lines');
+      if (!r.ok) throw new Error(r.status);
+      defs = await r.json();
+    } catch {
+      $('lines').innerHTML = '<li class="muted">Line map unavailable.</li>';
+      return;
+    }
+    if (!defs.length) { $('lines').innerHTML = '<li class="muted">No lines defined.</li>'; return; }
+
+    $('lines').innerHTML = defs.map(d => `
+      <li><label title="${esc(d.between)}${d.approx ? ' — partly approximate' : ''}">
+        <input type="checkbox" value="${esc(d.id)}"${shownLines.has(d.id) ? ' checked' : ''}>
+        <i style="--c:${esc(d.colour)}"></i><span>${esc(d.name)}</span>
+      </label></li>`).join('');
+
+    for (const d of defs) {
+      const poly = L.polyline(d.path, {
+        color: d.colour, weight: 3, opacity: 0.8,
+        dashArray: d.approx ? '8 6' : null, interactive: false,
+      });
+      // Leaflet's hit tolerance on a canvas line is half its width, so a 3px
+      // line is about 1.5px to aim at. An invisible fat line underneath gives
+      // the pointer something to catch.
+      const hit = L.polyline(d.path, { color: d.colour, weight: 14, opacity: 0, interactive: true });
+      hit.bindTooltip(
+        `${esc(d.name)}${d.between ? `<br><span class="tip-sub">${esc(d.between)}</span>` : ''}`,
+        { sticky: true, className: 'line-tip', direction: 'top', offset: [0, -4] });
+      hit.on('mouseover', () => { if (selectedLine !== d.id) poly.setStyle({ weight: 6, opacity: 1 }); });
+      hit.on('mouseout', () => { if (selectedLine !== d.id) poly.setStyle({ weight: 3, opacity: 0.8 }); });
+      hit.on('click', () => { layerClickAt = performance.now(); selectLine(d.id); });
+      lineObjs.set(d.id, { def: d, poly, hit });
+      if (shownLines.has(d.id)) showLine(lineObjs.get(d.id));
+    }
+
+    $('lines').addEventListener('change', e => {
+      if (!e.target.matches('input[type=checkbox]')) return;
+      setLine(e.target.value, e.target.checked);
+      rememberLines();
+    });
+    $('lines-all').onclick = () => setAllLines(true);
+    $('lines-none').onclick = () => setAllLines(false);
+  }
+  loadLines();
 
   $('cats').addEventListener('change', e => {
     if (e.target.checked) filters.cats.add(e.target.value); else filters.cats.delete(e.target.value);
@@ -468,7 +843,11 @@
       }
     }
   });
-  map.on('click', () => select(null));
+  map.on('click', () => {
+    if (performance.now() - layerClickAt < 100) return;   // a line or a train took it
+    select(null);
+    selectLine(null);
+  });
 
   // ---------- websocket ----------
   let lastSummary = null;
@@ -504,6 +883,7 @@
       }
       if (msg.summary) lastSummary = msg.summary;
       updateCounts(lastSummary);
+      checkCategories();
       clearTimeout(tocTimer);
       tocTimer = setTimeout(updateTocOptions, 500);
     };

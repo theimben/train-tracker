@@ -157,6 +157,7 @@ class DarwinStore {
       cancelled: !!s.cancelReason,
       locs,
       cancelReason: textOf(s.cancelReason),
+      trainCat: (s.trainCat || '').trim(),
       forecast: existing ? existing.forecast : new Map(),
       trail: existing ? existing.trail : [],
       lastSeen: Date.now(),
@@ -436,6 +437,22 @@ class DarwinStore {
       if (line[i].actualDepart != null || line[i].actualArrive != null) lastIdx = i;
     }
 
+    const placed = line.filter(l => l.place);
+    const dist = this.legDistances(t, placed);
+    // Distance from the origin to each call, so the route strip can space the
+    // stations by how far apart they actually are.
+    const atM = new Map();
+    let run = 0;
+    placed.forEach((l, i) => {
+      if (i > 0) run += dist.each[i - 1];
+      atM.set(l, run);
+    });
+    let carry = 0;
+    for (const l of line) {
+      if (atM.has(l)) carry = atM.get(l);
+      else atM.set(l, carry);   // an unplaced call sits with the last known one
+    }
+
     // OP* are operational points the public timetable does not show; PP is a
     // passing point. Everything else is a station the train calls at.
     const PASSING = new Set(['PP', 'OPOR', 'OPIP', 'OPDT']);
@@ -455,13 +472,12 @@ class DarwinStore {
         estArr: toEpoch(l.arr.et), estDep: toEpoch(l.dep.et), estPass: toEpoch(l.pass.et),
         actArr: toEpoch(l.arr.at), actDep: toEpoch(l.dep.at), actPass: toEpoch(l.pass.at),
         src,
+        atM: Math.round(atM.get(l) || 0),
         done: i <= lastIdx,
         here: i === lastIdx,
       };
     });
 
-    const placed = line.filter(l => l.place);
-    const dist = this.legDistances(t, placed);
     // How much of the journey is behind the train.
     let doneM = 0;
     const lastPlacedPos = lastIdx < 0 ? -1
@@ -484,6 +500,7 @@ class DarwinStore {
       toc: t.toc,
       tocName: t.tocName,
       cat: t.category,
+      trainCat: t.trainCat || '',
       status: payload ? payload.status : 'ON TIME',
       var: payload ? payload.var : 0,
       ev: payload ? payload.ev : '',

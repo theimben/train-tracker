@@ -20,6 +20,7 @@ const trust = require('./src/trust');
 const darwin = require('./src/darwin');
 const { loadLocations, loadTocNames, loadDarwinTocNames } = require('./src/locations');
 const { TrackNetwork } = require('./src/track');
+const { Lines } = require('./src/lines');
 
 try { process.loadEnvFile(path.join(__dirname, '.env')); } catch { /* no .env – fine in demo mode */ }
 
@@ -45,6 +46,7 @@ const FEED = DEMO ? 'trust' : detectFeed();
 // ---------- data ----------
 let store;
 let demoCodes;
+let track = null;
 if (DEMO) {
   const { demoLocations } = require('./src/demo');
   const { map, codes } = demoLocations();
@@ -60,7 +62,7 @@ if (DEMO) {
   } else {
     log.info(`Loaded ${places.size.toLocaleString()} locations by ${which}`);
   }
-  const track = new TrackNetwork();
+  track = new TrackNetwork();
   if (track.ok) {
     log.info(`Loaded the track network: ${track.links.length.toLocaleString()} sections`);
   } else {
@@ -69,6 +71,18 @@ if (DEMO) {
   store = FEED === 'darwin'
     ? new DarwinStore({ locations: places, tocNames: loadDarwinTocNames(), track })
     : new TrainStore({ locations: places, tocNames: loadTocNames(), track });
+}
+
+// The named lines in the sidebar are geography rather than feed data, so
+// they work in demo mode too. Built on the first request: it takes a moment,
+// and nothing else loads the track network when running the demo.
+let lines = null;
+function getLines() {
+  if (!lines) {
+    if (!track || !track.ok) track = new TrackNetwork();
+    lines = new Lines(track, loadLocations().tiploc);
+  }
+  return lines;
 }
 
 // ---------- http ----------
@@ -113,6 +127,11 @@ const server = http.createServer((req, res) => {
     const d = store.detail ? store.detail(id) : null;
     res.writeHead(d ? 200 : 404, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify(d || { error: 'not found' }));
+  }
+  if (p === '/api/lines') {
+    const out = getLines().all();
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=3600' });
+    return res.end(JSON.stringify(out));
   }
   if (p === '/api/status') {
     res.writeHead(200, { 'Content-Type': 'application/json' });

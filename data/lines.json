@@ -1,0 +1,430 @@
+[
+ {
+  "id": "wcml",
+  "name": "West Coast Main Line",
+  "colour": "#c0392b",
+  "tiplocs": [
+   "EUSTON",
+   "MKNSCEN",
+   "RUGBY",
+   "STAFFRD",
+   "CREWE",
+   "WRGTNBQ",
+   "WIGADPL",
+   "PRST",
+   "LANCSTR",
+   "OXENHLM",
+   "PNTH",
+   "CARLILE",
+   "LCKRBIE",
+   "MOTHRWL",
+   "GLGC"
+  ]
+ },
+ {
+  "id": "ecml",
+  "name": "East Coast Main Line",
+  "colour": "#1f6fd0",
+  "tiplocs": [
+   "KNGX",
+   "STEVNGE",
+   "PBRO",
+   "GTHM",
+   "NEWANG",
+   "RTFD",
+   "DONC",
+   "YORK",
+   "DLTN",
+   "DRHM",
+   "NWCSTLE",
+   "MRPTHRP",
+   "ALNMOTH",
+   "BRWCKUT",
+   "DUNBAR",
+   "EDINBUR"
+  ]
+ },
+ {
+  "id": "gwml",
+  "name": "Great Western Main Line",
+  "colour": "#0f7a5a",
+  "tiplocs": [
+   "PADTON",
+   "RDNGSTN",
+   "DIDCOTP",
+   "SDON",
+   "CHIPNHM",
+   "BATHSPA",
+   "BRSTLTM"
+  ]
+ },
+ {
+  "id": "swml",
+  "name": "South Wales Main Line",
+  "colour": "#17a673",
+  "tiplocs": [
+   "BRSTPWY",
+   "SEVTNLJ",
+   "NWPTRTG",
+   "CRDFCEN",
+   "BRGEND",
+   "PTALBOT",
+   "NEATH",
+   "SWANSEA"
+  ]
+ },
+ {
+  "id": "mml",
+  "name": "Midland Main Line",
+  "colour": "#8e44ad",
+  "tiplocs": [
+   "STPX",
+   "LUTON",
+   "BEDFDM",
+   "WLNGBRO",
+   "KETR",
+   "MRKTHRB",
+   "LESTER",
+   "LOGHBRO",
+   "EMPKWAY",
+   "DRBY",
+   "CHFD",
+   "SHEFFLD"
+  ]
+ },
+ {
+  "id": "geml",
+  "name": "Great Eastern Main Line",
+  "colour": "#d35400",
+  "tiplocs": [
+   "LIVST",
+   "SHENFLD",
+   "CHLMSFD",
+   "CLCHSTR",
+   "MANNGTR",
+   "IPSWICH",
+   "STWMRKT",
+   "DISS",
+   "NRCH"
+  ]
+ },
+ {
+  "id": "swml2",
+  "name": "South Western Main Line",
+  "colour": "#2c7a7b",
+  "tiplocs": [
+   "WATRLOO",
+   "WOKI119",
+   "BSNGSEB",
+   "WNCHSTR",
+   "SOTON",
+   "BKNHRST",
+   "BOMO",
+   "POLEFT",
+   "DRCHS",
+   "WEYMTH"
+  ]
+ },
+ {
+  "id": "bml",
+  "name": "Brighton Main Line",
+  "colour": "#005ea5",
+  "tiplocs": [
+   "VICTRIC",
+   "CLPHMJC",
+   "ECROYDN",
+   "GTWK",
+   "THBDGS",
+   "HYWRDSH",
+   "BRGHTN"
+  ]
+ },
+ {
+  "id": "chiltern",
+  "name": "Chiltern Main Line",
+  "colour": "#7f8c8d",
+  "tiplocs": [
+   "MARYLBN",
+   "HWYCOMB",
+   "BCSTN",
+   "BNBR",
+   "LMNGTNS",
+   "SOLIHUL",
+   "BHAMMRS"
+  ]
+ },
+ {
+  "id": "xc",
+  "name": "Birmingham to Bristol",
+  "colour": "#e67e22",
+  "tiplocs": [
+   "BHAMNWS",
+   "UNVRSYB",
+   "BRMSGRV",
+   "WORCPHL",
+   "CHLTNHM",
+   "GLOSTER",
+   "BRSTPWY",
+   "BRSTLTM"
+  ]
+ },
+ {
+  "id": "wofe",
+  "name": "West of England Line",
+  "colour": "#9b59b6",
+  "tiplocs": [
+   "WATRLOO",
+   "BSNGSEB",
+   "ANDOVER",
+   "SLSBRY",
+   "GLHM",
+   "YOVILJN",
+   "AXMNSTR",
+   "HONITON",
+   "EXETRSD"
+  ]
+ },
+ {
+  "id": "devon",
+  "name": "Exeter to Plymouth",
+  "colour": "#16a085",
+  "tiplocs": [
+   "EXETRSD",
+   "DAWLISH",
+   "TEINMTH",
+   "NABT",
+   "TOTNES",
+   "PLYMTH"
+  ]
+ },
+ {
+  "id": "cornish",
+  "name": "Cornish Main Line",
+  "colour": "#c2185b",
+  "tiplocs": [
+   "PLYMTH",
+   "LISKARD",
+   "BODMNPW",
+   "PARR",
+   "STAUSTL",
+   "TRURO",
+   "REDRUTH",
+   "CBORNE",
+   "STERTH",
+   "PENZNCE"
+  ]
+ },
+ {
+  "id": "settle",
+  "name": "Settle and Carlisle",
+  "colour": "#6d4c41",
+  "tiplocs": [
+   "LEEDS",
+   "KEIGHLY",
+   "SKPT",
+   "SETTLE",
+   "HTNRIBL",
+   "GARSDLE",
+   "KSTP",
+   "APBY",
+   "LWBY",
+   "CARLILE"
+  ]
+ },
+ {
+  "id": "nwales",
+  "name": "North Wales Coast Line",
+  "colour": "#00838f",
+  "tiplocs": [
+   "CREWE",
+   "CHST",
+   "FLINT",
+   "PSTA",
+   "RHYL",
+   "CBAY",
+   "LANDUDJ",
+   "BANGOR",
+   "HLYH"
+  ]
+ },
+ {
+  "id": "cambrian",
+  "name": "Cambrian Line",
+  "colour": "#558b2f",
+  "tiplocs": [
+   "SHRWBY",
+   "WELSHPL",
+   "NWTP",
+   "CARSWS",
+   "MCHYNLT",
+   "BORTH",
+   "ABRYSTH"
+  ]
+ },
+ {
+  "id": "hol",
+  "name": "Heart of Wales Line",
+  "colour": "#827717",
+  "tiplocs": [
+   "SHRWBY",
+   "CRAVENA",
+   "KNIGHTN",
+   "LLDODW",
+   "LLWRTYW",
+   "LLDVERY",
+   "LLDEILO",
+   "LLNLLI",
+   "SWANSEA"
+  ]
+ },
+ {
+  "id": "tpn",
+  "name": "Leeds to Manchester",
+  "colour": "#ad1457",
+  "tiplocs": [
+   "LEEDS",
+   "DWBY",
+   "HDRSFLD",
+   "SBYD",
+   "MNCRPIC"
+  ]
+ },
+ {
+  "id": "hope",
+  "name": "Hope Valley Line",
+  "colour": "#2e7d32",
+  "tiplocs": [
+   "SHEFFLD",
+   "GRNDLFD",
+   "HATHRSG",
+   "EDALE",
+   "CHNLY",
+   "STKP",
+   "MNCRPIC"
+  ]
+ },
+ {
+  "id": "tyne",
+  "name": "Tyne Valley Line",
+  "colour": "#4527a0",
+  "tiplocs": [
+   "NWCSTLE",
+   "PRUDHOE",
+   "HEXHAM",
+   "HYDB",
+   "HLTWHST",
+   "BRMPTNC",
+   "CARLILE"
+  ]
+ },
+ {
+  "id": "cumbrian",
+  "name": "Cumbrian Coast Line",
+  "colour": "#00695c",
+  "tiplocs": [
+   "CARLILE",
+   "WIGTON",
+   "MPRT",
+   "WKNT",
+   "WHITHVN",
+   "SELAFLD",
+   "RGLS",
+   "MLLM",
+   "BAROW",
+   "ULVRSTN",
+   "CRNF",
+   "LANCSTR"
+  ]
+ },
+ {
+  "id": "highland",
+  "name": "Highland Main Line",
+  "colour": "#1565c0",
+  "tiplocs": [
+   "PERTH",
+   "DUNKELD",
+   "PTLCHRY",
+   "BLARATH",
+   "KGUSSIE",
+   "AVIEMRE",
+   "CARRBDG",
+   "IVRNALC"
+  ]
+ },
+ {
+  "id": "whl",
+  "name": "West Highland Line",
+  "colour": "#00897b",
+  "tiplocs": [
+   "GLGQHL",
+   "DMBRTNC",
+   "HLNSBRU",
+   "ARCHRAT",
+   "ARDLUI",
+   "CRNLRCH",
+   "BOORCHY",
+   "RANNOCH",
+   "CORROUR",
+   "TULLOCH",
+   "ROYBDGE",
+   "SPEANBD",
+   "FRTWLM"
+  ]
+ },
+ {
+  "id": "mallaig",
+  "name": "Fort William to Mallaig",
+  "colour": "#43a047",
+  "tiplocs": [
+   "FRTWLM",
+   "BANAVIE",
+   "GLNFNNN",
+   "LCHALRT",
+   "ARISAIG",
+   "MORAR",
+   "MLAIG"
+  ]
+ },
+ {
+  "id": "farnorth",
+  "name": "Far North Line",
+  "colour": "#283593",
+  "tiplocs": [
+   "IVRNALC",
+   "DING1LC",
+   "IVRGRD",
+   "TAIN",
+   "LAIRG",
+   "GOLSKLC",
+   "HELMSDL",
+   "GRGMASJ",
+   "THURSO"
+  ]
+ },
+ {
+  "id": "gsw",
+  "name": "Glasgow South Western Line",
+  "colour": "#b71c1c",
+  "tiplocs": [
+   "GLGC",
+   "KILMRNK",
+   "DUMFRES",
+   "ANNAN",
+   "CARLILE"
+  ]
+ },
+ {
+  "id": "eandg",
+  "name": "Edinburgh to Glasgow via Falkirk",
+  "colour": "#ef6c00",
+  "tiplocs": [
+   "EDINBUR",
+   "LNLTHGW",
+   "POLMONT",
+   "FALKRKH",
+   "CROY",
+   "BSHB",
+   "GLGQHL"
+  ]
+ }
+]
