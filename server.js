@@ -90,11 +90,29 @@ const PUBLIC = path.join(__dirname, 'public');
 const LEAFLET = path.join(__dirname, 'node_modules', 'leaflet', 'dist');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json' };
 
-function serveFile(res, file) {
-  fs.readFile(file, (err, buf) => {
-    if (err) { res.writeHead(404); return res.end('Not found'); }
-    res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream' });
-    res.end(buf);
+// Served with an ETag and no-cache, so the browser always asks whether its
+// copy is still good and gets a 304 when it is. Without any validator at all
+// a browser is free to keep an old app.js indefinitely, which looks exactly
+// like a deploy that did not happen.
+function serveFile(res, file, req) {
+  fs.stat(file, (err, st) => {
+    if (err || !st.isFile()) { res.writeHead(404); return res.end('Not found'); }
+    const etag = `W/"${st.size.toString(36)}-${st.mtimeMs.toString(36)}"`;
+    const headers = {
+      'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream',
+      'Cache-Control': 'no-cache',
+      'ETag': etag,
+      'Last-Modified': st.mtime.toUTCString(),
+    };
+    if (req && req.headers['if-none-match'] === etag) {
+      res.writeHead(304, headers);
+      return res.end();
+    }
+    fs.readFile(file, (e2, buf) => {
+      if (e2) { res.writeHead(404); return res.end('Not found'); }
+      res.writeHead(200, headers);
+      res.end(buf);
+    });
   });
 }
 
@@ -139,12 +157,12 @@ const server = http.createServer((req, res) => {
   }
   if (p.startsWith('/leaflet/')) {
     const f = path.normalize(path.join(LEAFLET, p.slice('/leaflet/'.length)));
-    return f.startsWith(LEAFLET) ? serveFile(res, f) : (res.writeHead(403), res.end());
+    return f.startsWith(LEAFLET) ? serveFile(res, f, req) : (res.writeHead(403), res.end());
   }
   if (p === '/') p = '/index.html';
   const f = path.normalize(path.join(PUBLIC, p));
   if (!f.startsWith(PUBLIC)) { res.writeHead(403); return res.end(); }
-  serveFile(res, f);
+  serveFile(res, f, req);
 });
 
 // ---------- websocket ----------
