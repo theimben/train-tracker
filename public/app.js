@@ -617,7 +617,24 @@
     }
   }
 
-  // Applies to the lines currently listed, so filtering then pressing All
+  // Category and text together; a heading disappears when nothing under it
+  // is left showing.
+  function applyLineFilter() {
+    const q = $('line-filter').value.trim().toLowerCase();
+    const g = $('line-group').value;
+    const live = new Set();
+    for (const li of $('lines').children) {
+      if (li.classList.contains('grp')) continue;
+      const hide = (g && li.dataset.group !== g) || (q && !li.dataset.find.includes(q));
+      li.classList.toggle('hidden', hide);
+      if (!hide) live.add(li.dataset.group);
+    }
+    for (const li of $('lines').children) {
+      if (li.classList.contains('grp')) li.classList.toggle('hidden', !live.has(li.dataset.group));
+    }
+  }
+
+  // Applies to the lines currently listed, so narrowing then pressing All
   // turns on just those.
   function setAllLines(on) {
     for (const li of $('lines').children) {
@@ -821,22 +838,31 @@
     }
     if (!defs.length) { $('lines').innerHTML = '<li class="muted">No lines defined.</li>'; return; }
 
-    $('lines').innerHTML = defs.map(d => `
-      <li data-find="${esc([d.name, d.between, (d.places || []).join(' ')].join(' ').toLowerCase())}">
-        <label title="${esc(d.between)}${d.approx ? ' — partly approximate' : ''}">
-        <input type="checkbox" value="${esc(d.id)}"${shownLines.has(d.id) ? ' checked' : ''}>
-        <i style="--c:${esc(d.colour)}"></i><span>${esc(d.name)}</span>
-      </label></li>`).join('');
+    // Grouped, in the order the groups first appear.
+    const groups = [];
+    for (const d of defs) {
+      const g = d.group || 'Other';
+      if (!groups.includes(g)) groups.push(g);
+    }
+    $('lines').innerHTML = groups.map(g => {
+      const rows = defs.filter(d => (d.group || 'Other') === g).map(d => `
+        <li data-group="${esc(g)}" data-find="${
+          esc([d.name, d.between, (d.places || []).join(' ')].join(' ').toLowerCase())}">
+          <label title="${esc(d.between)}${d.approx ? ' — partly approximate' : ''}">
+          <input type="checkbox" value="${esc(d.id)}"${shownLines.has(d.id) ? ' checked' : ''}>
+          <i style="--c:${esc(d.colour)}"></i><span>${esc(d.name)}</span>
+        </label></li>`).join('');
+      return `<li class="grp" data-group="${esc(g)}">${esc(g)}</li>${rows}`;
+    }).join('');
+
+    $('line-group').innerHTML = '<option value="">All categories</option>' +
+      groups.map(g => `<option value="${esc(g)}">${esc(g)} (${
+        defs.filter(d => (d.group || 'Other') === g).length})</option>`).join('');
 
     // With a hundred-odd lines the list needs narrowing, and All/None are far
-    // more use applied to what you have just searched for than to all of them.
-    const filterBox = $('line-filter');
-    filterBox.addEventListener('input', () => {
-      const q = filterBox.value.trim().toLowerCase();
-      for (const li of $('lines').children) {
-        li.classList.toggle('hidden', !!q && !li.dataset.find.includes(q));
-      }
-    });
+    // more use applied to what you have just narrowed to than to all of them.
+    $('line-filter').addEventListener('input', applyLineFilter);
+    $('line-group').addEventListener('change', applyLineFilter);
 
     for (const d of defs) {
       // A line can be several separate stretches - branches, or a tube line

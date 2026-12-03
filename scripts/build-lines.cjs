@@ -30,6 +30,7 @@ const OVERRIDE = {
 };
 
 const LINES = [
+  ['@group', 'Main lines'],
   ['wcml', 'West Coast Main Line', '#c0392b', ['London Euston','Milton Keynes Central','Rugby','Stafford','Crewe','Warrington Bank Quay','Wigan North Western','Preston','Lancaster','Oxenholme Lake District','Penrith','Carlisle','Lockerbie','Motherwell','Glasgow Central']],
   ['ecml', 'East Coast Main Line', '#1f6fd0', ['London Kings Cross','Stevenage','Peterborough','Grantham','Newark North Gate','Retford','Doncaster','York','Darlington','Durham','Newcastle','Morpeth','Alnmouth','Berwick-upon-Tweed','Dunbar','Edinburgh']],
   ['gwml', 'Great Western Main Line', '#0f7a5a', ['London Paddington','Reading','Didcot Parkway','Swindon','Chippenham','Bath Spa','Bristol Temple Meads']],
@@ -57,7 +58,7 @@ const LINES = [
   ['farnorth', 'Far North Line', '#283593', ['Inverness','Dingwall','Invergordon','Tain','Lairg','Golspie','Helmsdale','Georgemas Junction','Thurso']],
   ['gsw', 'Glasgow South Western Line', '#b71c1c', ['Glasgow Central','Kilmarnock','Dumfries','Annan','Carlisle']],
   ['eandg', 'Edinburgh to Glasgow via Falkirk', '#ef6c00', ['Edinburgh','Linlithgow','Polmont','Falkirk High','Croy','Bishopbriggs','Glasgow Queen Street']],
-  // ---- London and the South East ----
+  ['@group', 'London & South East'],
   ['wloo-rdg', 'Waterloo to Reading', '#1565c0', ['London Waterloo','Clapham Junction','Richmond','Twickenham','Feltham','Staines','Egham','Virginia Water','Ascot','Bracknell','Wokingham','Reading']],
   ['chertsey', 'Chertsey Loop', '#ef6c00', ['Weybridge','Addlestone','Chertsey','Virginia Water']],
   ['windsor', 'Windsor Line', '#6a1b9a', ['London Waterloo','Richmond','Twickenham','Staines','Windsor & Eton Riverside']],
@@ -92,7 +93,7 @@ const LINES = [
   ['goldenvalley', 'Golden Valley Line', '#fbc02d', ['Swindon','Kemble','Stroud','Gloucester']],
   ['cherwell', 'Oxford to Banbury', '#5e35b1', ['Didcot Parkway','Oxford','Banbury','Leamington Spa']],
 
-  // ---- the Midlands and the North ----
+  ['@group', 'Midlands & North'],
   ['crosscity', 'Cross City Line', '#c62828', ['Lichfield Trent Valley','Sutton Coldfield','Birmingham New Street','University','Longbridge','Redditch']],
   ['bhamleeds', 'Birmingham to Leeds', '#1976d2', ['Birmingham New Street','Tamworth','Burton-on-Trent','Derby','Chesterfield','Sheffield','Wakefield Westgate','Leeds']],
   ['chatmoss', 'Liverpool to Manchester', '#00acc1', ['Liverpool Lime Street','Newton-le-Willows','Manchester Oxford Road','Manchester Piccadilly']],
@@ -111,7 +112,7 @@ const LINES = [
   ['blackpool', 'Manchester to Blackpool', '#d81b60', ['Manchester Piccadilly','Bolton','Preston','Blackpool North']],
   ['windermere', 'Windermere Branch', '#00838f', ['Oxenholme Lake District','Kendal','Windermere']],
 
-  // ---- East Anglia ----
+  ['@group', 'East Anglia'],
   ['eastsuffolk', 'East Suffolk Line', '#6d4c41', ['Ipswich','Woodbridge','Saxmundham','Lowestoft']],
   ['wherry', 'Wherry Lines', '#0288d1', ['Norwich','Acle','Great Yarmouth']],
   ['bittern', 'Bittern Line', '#43a047', ['Norwich','North Walsham','Sheringham']],
@@ -119,7 +120,7 @@ const LINES = [
   ['ipswcam', 'Ipswich to Cambridge', '#7b1fa2', ['Ipswich','Stowmarket','Bury St Edmunds','Newmarket','Cambridge']],
   ['sunshine', 'Sunshine Coast Line', '#fbc02d', ['Colchester','Clacton-on-Sea']],
 
-  // ---- Wales and the West ----
+  ['@group', 'Wales & West'],
   ['marches', 'Marches Line', '#00695c', ['Newport','Abergavenny','Hereford','Craven Arms','Shrewsbury']],
   ['rhymney', 'Rhymney Line', '#c62828', ['Cardiff Central','Caerphilly','Bargoed','Rhymney']],
   ['treherbert', 'Treherbert Line', '#1565c0', ['Cardiff Central','Pontypridd','Treorchy','Treherbert']],
@@ -140,7 +141,7 @@ const LINES = [
   ['falmouth', 'Maritime Line', '#00acc1', ['Truro','Penryn','Falmouth Docks']],
   ['stives', 'St Ives Bay Line', '#d81b60', ['St Erth','Carbis Bay','St Ives']],
 
-  // ---- Scotland ----
+  ['@group', 'Scotland'],
   ['edinaber', 'Edinburgh to Aberdeen', '#1565c0', ['Edinburgh','Kirkcaldy','Dundee','Arbroath','Montrose','Stonehaven','Aberdeen']],
   ['aberinv', 'Aberdeen to Inverness', '#2e7d32', ['Aberdeen','Inverurie','Huntly','Keith','Elgin','Nairn','Inverness']],
   ['fife', 'Fife Circle', '#6a1b9a', ['Edinburgh','Inverkeithing','Dunfermline City','Cowdenbeath','Kirkcaldy']],
@@ -167,7 +168,10 @@ const resolve = name => {
 const track = new TrackNetwork();
 const out = [];
 let problems = 0;
+let group = 'Other';
 for (const [id, name, colour, stops] of LINES) {
+  // A marker row rather than a line: everything after it is in this group.
+  if (id === '@group') { group = name; continue; }
   const tiplocs = [];
   for (const s of stops) {
     const tpl = resolve(s);
@@ -180,8 +184,8 @@ for (const [id, name, colour, stops] of LINES) {
     if (track.route('tiploc', tiplocs[i - 1], tiplocs[i])) routed++;
     else { straight++; console.error(`  ${id}: no track route ${tiplocs[i - 1]} -> ${tiplocs[i]}`); }
   }
-  console.log(`${id.padEnd(10)} ${String(tiplocs.length).padStart(2)} stops, ${routed} routed, ${straight} straight  ${name}`);
-  out.push({ id, name, colour, tiplocs });
+  console.log(`${id.padEnd(10)} ${String(tiplocs.length).padStart(2)} stops, ${routed} routed, ${straight} straight  ${name}  [${group}]`);
+  out.push({ id, name, colour, group, tiplocs });
 }
 const file = path.join(__dirname, '..', 'data', 'lines.json');
 fs.writeFileSync(file, JSON.stringify(out, null, 1));

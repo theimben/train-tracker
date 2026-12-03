@@ -109,6 +109,7 @@ class Lines {
       id: def.id,
       name: def.name,
       colour: def.colour,
+      group: def.group || 'Other',
       between: ends.length === 2 ? `${ends[0]} to ${ends[1]}` : '',
       // Every place the line runs through, so the sidebar can be searched by
       // a station somebody actually uses rather than just the two ends.

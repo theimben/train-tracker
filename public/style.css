@@ -230,6 +230,14 @@ footer .credit { font-size: 11px; opacity: 0.85; }
   #key { right: 8px; bottom: 8px; width: 180px; }
 }
 
+#line-group { margin-bottom: 6px; }
 #line-filter { margin-bottom: 6px; }
+.lines li.grp {
+  position: sticky; top: 0; z-index: 1;
+  background: var(--panel); padding: 6px 0 3px;
+  font-size: 10px; font-weight: 700; letter-spacing: 0.08em;
+  text-transform: uppercase; color: var(--muted);
+}
+.lines li.grp:first-child { padding-top: 0; }
 .lines li.hidden { display: none; }
 .lines-count { font-size: 11px; color: var(--muted); margin: 4px 0 0; }
