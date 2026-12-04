@@ -486,6 +486,8 @@ class DarwinStore {
         tpl: l.tpl,
         name: l.place ? l.place.name : l.tpl,
         placed: !!l.place,
+        lat: l.place ? l.place.lat : null,
+        lon: l.place ? l.place.lon : null,
         passing: PASSING.has(l.kind),
         cancelled: !!l.cancelled,
         suppressed: !!f.suppr,

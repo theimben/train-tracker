@@ -1,5 +1,5 @@
-// Builds data/tube.json: London Underground, DLR, Elizabeth line and
-// Overground lines and stations.
+// Builds data/tube.json: London Underground, DLR, Elizabeth line,
+// Overground and Tram lines and stations.
 //
 // Which lines exist and which stations they serve come from TfL's free
 // Unified API. TfL's own "lineStrings" are only straight lines from station
@@ -17,7 +17,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const MODES = 'tube,dlr,elizabeth-line,overground';
+const MODES = 'tube,dlr,elizabeth-line,overground,tram';
 const API = 'https://api.tfl.gov.uk';
 const GEOMETRY = 'https://raw.githubusercontent.com/oobrien/vis/master/tubecreature/data/tfl_lines.json';
 const YEAR = new Date().getFullYear();
@@ -29,7 +29,7 @@ const GEO_NAME = {
   bakerloo: 'Bakerloo', central: 'Central', circle: 'Circle', district: 'District',
   'hammersmith-city': 'Hammersmith & City', jubilee: 'Jubilee', metropolitan: 'Metropolitan',
   northern: 'Northern', piccadilly: 'Piccadilly', victoria: 'Victoria',
-  'waterloo-city': 'Waterloo & City', dlr: 'DLR', elizabeth: 'Elizabeth line',
+  'waterloo-city': 'Waterloo & City', dlr: 'DLR', elizabeth: 'Elizabeth line', tram: 'Tramlink',
 };
 const OVERGROUND = new Set(['liberty', 'lioness', 'mildmay', 'suffragette', 'weaver', 'windrush']);
 
@@ -41,6 +41,7 @@ const COLOUR = {
   'waterloo-city': '#95CDBA', dlr: '#00A4A7', 'elizabeth': '#6950A1',
   'london-overground': '#EE7C0E', liberty: '#5D6061', lioness: '#FAA61A',
   mildmay: '#0077AD', suffragette: '#5BBD72', weaver: '#823A62', windrush: '#ED1B00',
+  tram: '#5FB526',
 };
 
 const get = async url => {
@@ -61,6 +62,7 @@ const pause = ms => new Promise(r => setTimeout(r, ms));
     const seen = new Set();
     const places = new Set();
     const ids = new Set();
+    const stops = new Map();      // the line's own stations, for dots on the map
     // Both directions: a branch can appear in only one of them.
     for (const dir of ['outbound', 'inbound']) {
       let seq;
@@ -87,6 +89,8 @@ const pause = ms => new Promise(r => setTimeout(r, ms));
         if (s.lat && s.lon && s.id) {
           stations[s.id] = { name: s.name, lat: +s.lat.toFixed(5), lon: +s.lon.toFixed(5) };
           ids.add(s.id);
+          stops.set(s.id, [String(s.name).replace(/\s+(?:Underground|DLR|Rail|Overground|Tram)\s+(?:Station|Stop)$/i, '')
+            .replace(/\s+(?:Station|Tram Stop)$/i, '').trim(), +s.lat.toFixed(5), +s.lon.toFixed(5)]);
           if (s.icsId) ids.add(String(s.icsId));
           if (s.stationId) ids.add(String(s.stationId));
           if (s.topMostParentId) ids.add(String(s.topMostParentId));
@@ -104,6 +108,7 @@ const pause = ms => new Promise(r => setTimeout(r, ms));
       colour: COLOUR[line.id] || '#555555',
       places: [...places].sort(),
       stationIds: [...ids],
+      stations: [...stops.values()],
       paths,
     });
 

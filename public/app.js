@@ -230,8 +230,26 @@
     updateCounts();
   }
 
+  // Following: the map keeps the selected train in the middle until the
+  // person drags the map or picks something else.
+  let followId = null;
+  function follow(id) {
+    followId = id;
+    const b = $('t-follow');
+    if (b) { b.textContent = id ? 'Following' : 'Follow'; b.classList.toggle('on', !!id); }
+  }
+  map.on('dragstart', () => { if (followId) follow(null); });
+
   function tick() {
     const at = now();
+    if (followId && followId === selectedId) {
+      const e = trains.get(followId);
+      if (e) {
+        const p = position(e, at);
+        const c = map.latLngToContainerPoint(p), m = map.getSize().divideBy(2);
+        if (Math.abs(c.x - m.x) > 1 || Math.abs(c.y - m.y) > 1) map.panTo(p, { animate: false });
+      }
+    }
     const bounds = map.getBounds().pad(0.2);
     for (const entry of trains.values()) {
       const marker = entry.marker;
@@ -327,6 +345,7 @@
   }
 
   function select(id) {
+    if (id !== followId) follow(null);
     selectedId = id;
     clearTimeout(detailTimer);
     if (id && selectedLine) {
@@ -420,7 +439,8 @@
       const { act, est, sch } = callEvent(c, i === 0);
       const cls = ['stop', c.done ? 'done' : '', c.here ? 'here' : '', c.cancelled ? 'off' : ''].join(' ');
       return `<i class="tick big" style="top:${cy.toFixed(1)}px"></i>
-        <span class="${cls}" style="top:${cy.toFixed(1)}px">
+        <span class="${cls}" style="top:${cy.toFixed(1)}px"${
+          Number.isFinite(c.lat) ? ` data-lat="${c.lat}" data-lon="${c.lon}"` : ''}>
           <b>${fmtTime(act ?? est ?? sch)}</b> ${esc(c.name)} ${diffChip(act ?? est, sch)}
         </span>`;
     }).join('');
@@ -443,15 +463,20 @@
     const f = progressFor(entry);
     const dueIn = moving ? Math.max(0, Math.round((t.dep + t.run - now()) / 60000)) : null;
 
+    // Station names here can be clicked to go to them on the map.
+    const stn = p => Number.isFinite(p.lat)
+      ? `<span data-lat="${p.lat}" data-lon="${p.lon}">${esc(p.n)}</span>` : esc(p.n);
     const where = moving
-      ? `Between ${esc(t.from.n)} and ${esc(t.to.n)}`
-      : `${t.term ? 'Terminated at' : 'At'} ${esc(t.from.n)}${t.plat ? `, platform ${esc(t.plat)}` : ''}`;
+      ? `Between ${stn(t.from)} and ${stn(t.to)}`
+      : `${t.term ? 'Terminated at' : 'At'} ${stn(t.from)}${t.plat ? `, platform ${esc(t.plat)}` : ''}`;
 
     const catName = t.cat === 'other' ? 'Empty stock / other' : t.cat[0].toUpperCase() + t.cat.slice(1);
 
     let html = `
       <div class="d-head">
         <span class="d-hc">${esc(t.hc)}</span>
+        <button class="d-toggle follow${followId === selectedId ? ' on' : ''}" id="t-follow"
+          title="Keep the map centred on this train">${followId === selectedId ? 'Following' : 'Follow'}</button>
         <button class="d-close" title="Close" aria-label="Close">&times;</button>
       </div>
       <div class="d-toc">${esc(t.tocName || (t.toc ? `Operator ${t.toc}` : 'Unknown operator'))}</div>
@@ -545,7 +570,7 @@
         const show = act ?? est ?? sch;
         const cls = [c.done ? 'done' : '', c.here ? 'here' : '', c.passing ? 'pass' : '',
           c.cancelled ? 'cancelled' : ''].filter(Boolean).join(' ');
-        html += `<li class="${cls}">
+        html += `<li class="${cls}"${Number.isFinite(c.lat) ? ` data-lat="${c.lat}" data-lon="${c.lon}"` : ''}>
           <span class="time">${fmtTime(show)}</span>
           <span class="nm">${esc(c.name)} ${diffChip(act ?? est, sch)}</span>
           <span class="pl">${c.plat ? `P${esc(c.plat)}` : ''}</span>
@@ -562,6 +587,20 @@
 
     trainPanel.innerHTML = html;
     trainPanel.querySelector('.d-close').onclick = () => select(null);
+    $('t-follow').onclick = () => {
+      if (followId === selectedId) { follow(null); return; }
+      map.setView(position(entry, now()), Math.max(map.getZoom(), 15));
+      follow(selectedId);
+    };
+    // A station in the route or calling pattern: take the map there.
+    for (const el of trainPanel.querySelectorAll('[data-lat]')) {
+      el.classList.add('goto');
+      el.title = 'Show on the map';
+      el.onclick = () => {
+        follow(null);
+        map.flyTo([+el.dataset.lat, +el.dataset.lon], Math.max(map.getZoom(), 14), { duration: 0.8 });
+      };
+    }
     const toggle = $('t-pass');
     if (toggle) toggle.onclick = () => { showPassing = !showPassing; renderTrain(); };
   }
@@ -606,7 +645,8 @@
   // v2: the default changed to "London's TfL network only", so earlier saved
   // choices are set aside once and everyone starts from the new default.
   const LINES_KEY = 'traintracker.lines.v2';
-  const DEFAULT_GROUPS = new Set(['London Underground', 'Elizabeth line & DLR', 'London Overground']);
+  const DEFAULT_GROUPS = new Set(['London Underground', 'Elizabeth line & DLR', 'London Overground', 'London Trams']);
+  const KNOWN_KEY = 'traintracker.knownlines';
 
   let shownLines = new Set();
   let linesSaved = false;
@@ -645,7 +685,50 @@
       shownLines.delete(id);
       if (selectedLine === id) selectLine(null);
     }
+    stationsDirty = true;
+    queueMicrotask(refreshStations);
   }
+
+  // ---- station dots on the shown lines ----
+  // Small white dots, drawn above the lines and below the trains, only once
+  // zoomed in far enough for them to be told apart.
+  const STATION_ZOOM = 11;
+  const stationLayer = L.layerGroup().addTo(map);
+  let stationsDirty = true, stationsZoomed = null;
+  const stationRadius = () => { const z = map.getZoom(); return z >= 15 ? 5 : z >= 13 ? 4 : 3; };
+  function refreshStations() {
+    const zoomed = map.getZoom() >= STATION_ZOOM;
+    if (!stationsDirty && zoomed === stationsZoomed) return;
+    stationsDirty = false;
+    stationsZoomed = zoomed;
+    stationLayer.clearLayers();
+    if (!zoomed) return;
+    const seen = new Set();
+    const r = stationRadius();
+    for (const id of shownLines) {
+      const o = lineObjs.get(id);
+      if (!o || !o.def.stations) continue;
+      for (const [name, lat, lon] of o.def.stations) {
+        const k = `${name.toLowerCase()}|${lat.toFixed(3)}|${lon.toFixed(3)}`;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        const m = L.circleMarker([lat, lon], {
+          radius: r, weight: 1.5, color: '#1c2430', fillColor: '#fff', fillOpacity: 1,
+        });
+        m.bindTooltip(esc(name), { direction: 'top', offset: [0, -4], className: 'line-tip' });
+        m.on('click', () => { layerClickAt = performance.now(); });
+        stationLayer.addLayer(m);
+        m.bringToBack();
+      }
+    }
+    // Lines go back behind the stations.
+    for (const id of shownLines) { const o = lineObjs.get(id); if (o) showLine(o); }
+  }
+  map.on('zoomend', () => {
+    refreshStations();
+    const r = stationRadius();
+    stationLayer.eachLayer(m => m.setRadius(r));
+  });
 
   // ---- the list as a tree: network > group > line ----
   // Groups start folded so the sidebar shows a dozen headings rather than a
@@ -656,7 +739,8 @@
   let openKeys = new Set(['net:Transport for London',
     'grp:Transport for London|London Underground',
     'grp:Transport for London|Elizabeth line & DLR',
-    'grp:Transport for London|London Overground']);
+    'grp:Transport for London|London Overground',
+    'grp:Transport for London|London Trams']);
   try {
     const saved = localStorage.getItem(OPEN_KEY);
     if (saved) openKeys = new Set(JSON.parse(saved));
@@ -835,6 +919,8 @@
   // Called whenever the ticked set changes.
   function linesChanged() {
     shownIndex = null;
+    stationsDirty = true;
+    refreshStations();
     // Always one line of text, so ticking boxes never moves the list.
     const note = $('lines-note');
     if (note) note.textContent = anyLinesShown()
@@ -1057,8 +1143,9 @@
         li.onclick = () => {
           const entry = trains.get(li.dataset.id);
           if (!entry) return;
-          map.setView(entry.marker.getLatLng(), Math.max(map.getZoom(), 9));
           select(li.dataset.id);
+          map.setView(position(entry, now()), Math.max(map.getZoom(), 16));
+          follow(li.dataset.id);
         };
       }
     }
@@ -1083,6 +1170,16 @@
       shownLines = new Set(defs.filter(d => DEFAULT_GROUPS.has(d.group)).map(d => d.id));
       rememberLines();
     }
+    // A London line added since the last visit (the trams, say) starts
+    // ticked like the rest of London; lines already seen keep their choice.
+    let known = null;
+    try { known = JSON.parse(localStorage.getItem(KNOWN_KEY) || 'null'); } catch { /* fine */ }
+    if (known) {
+      const was = new Set(known);
+      for (const d of defs) if (!was.has(d.id) && DEFAULT_GROUPS.has(d.group)) shownLines.add(d.id);
+      rememberLines();
+    }
+    try { localStorage.setItem(KNOWN_KEY, JSON.stringify(defs.map(d => d.id))); } catch { /* fine */ }
 
     // Network, then group, in the order they first appear in the data.
     const nets = [];

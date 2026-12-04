@@ -288,3 +288,12 @@ footer .credit { font-size: 11px; opacity: 0.85; }
 
 /* One line each, so changing numbers never push the line list about. */
 #summary, #lines-note { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Station names in the train panel take the map to them. */
+#train .goto { cursor: pointer; }
+#train .goto:hover { color: var(--accent); text-decoration: underline; }
+#train .d-head .follow { margin-left: auto; margin-right: 6px; }
+#train .d-head .follow.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+/* Only the list itself gives up height; the note and filter keep theirs. */
+.lines-section > * { flex-shrink: 0; }
+.lines-section > .lines { flex-shrink: 1; }

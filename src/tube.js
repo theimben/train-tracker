@@ -15,15 +15,17 @@ const fs = require('fs');
 const path = require('path');
 
 const FILE = path.join(__dirname, '..', 'data', 'tube.json');
-// The Underground and the DLR. The endpoint takes a single mode, not a list.
+// The Underground, the DLR and London Trams. The endpoint takes a single
+// mode, not a list. Trams have vehicle ids but no location text, so the
+// station before the next one is found from the route instead.
 //
 // The DLR publishes no vehicle id, so its trains are worked out from the
 // pattern of predictions instead (see inferDlr). The Elizabeth line and the
 // Overground are left out: they are National Rail services, so Darwin
 // already carries them with real delay figures, calling patterns and
 // platforms. All of them still appear as lines on the map.
-const MODES = ['tube', 'dlr'];
-const seqUrl = dir => `https://api.tfl.gov.uk/Line/dlr/Route/Sequence/${dir}`;
+const MODES = ['tube', 'dlr', 'tram'];
+const seqUrl = (line, dir) => `https://api.tfl.gov.uk/Line/${line}/Route/Sequence/${dir}`;
 const url = mode => `https://api.tfl.gov.uk/Mode/${mode}/Arrivals?count=-1`;
 const STALE_AFTER_MS = 10 * 60 * 1000;   // predictions stop: assume it has gone
 const TRAIL_LENGTH = 8;
@@ -32,13 +34,15 @@ const TRAIL_LENGTH = 8;
 const norm = s => String(s || '')
   .replace(/\s*\(for [^)]*\)/gi, '')
   .replace(/\s*\((?:H&C|Circle|District|Bakerloo|Central|Northern|Jubilee)[^)]*\)/gi, '')
-  .replace(/\s+(?:Underground|DLR|Rail|Overground|Elizabeth line)\s+Station$/i, '')
+  .replace(/\s+(?:Underground|DLR|Rail|Overground|Elizabeth line|Tram)\s+(?:Station|Stop)$/i, '')
+  .replace(/\s+Tram Stop$/i, '')
   .replace(/\s+Station$/i, '')
   .replace(/[^a-z0-9]/gi, '')
   .toLowerCase();
 
 const display = s => String(s || '')
-  .replace(/\s+(?:Underground|DLR|Rail|Overground)\s+Station$/i, '')
+  .replace(/\s+(?:Underground|DLR|Rail|Overground|Tram)\s+(?:Station|Stop)$/i, '')
+  .replace(/\s+Tram Stop$/i, '')
   .replace(/\s+Station$/i, '')
   .trim();
 
@@ -51,6 +55,8 @@ class TubeStore {
     this.lines = [];
     this.ok = false;
     this.stats = { polls: 0, predictions: 0, failures: 0, unplaced: 0 };
+    this.routes = {};             // line -> [[naptan, ...]], for DLR and trams
+    this.stopNames = {};          // naptan -> name
     try {
       const doc = JSON.parse(fs.readFileSync(FILE, 'utf8'));
       this.lines = doc.lines || [];
@@ -74,17 +80,19 @@ class TubeStore {
   lineDefs() {
     return this.lines.map(l => ({
       id: `tfl-${l.id}`,
-      name: l.mode === 'tube' ? `${l.name} line` : l.name,
+      name: l.mode === 'tube' ? `${l.name} line` : l.mode === 'tram' ? 'London Trams' : l.name,
       colour: l.colour,
       network: 'Transport for London',
       group: l.mode === 'tube' ? 'London Underground'
         : l.mode === 'overground' ? 'London Overground'
-          : 'Elizabeth line & DLR',
+          : l.mode === 'tram' ? 'London Trams'
+            : 'Elizabeth line & DLR',
       between: '',
       places: l.places || [],
       stops: (l.places || []).length,
       approx: false,
       paths: l.paths,
+      stations: l.stations || [],
     }));
   }
 
@@ -227,9 +235,10 @@ class TubeStore {
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         let rows = await r.json();
         if (!Array.isArray(rows)) continue;
-        if (mode === 'dlr') {
-          if (!this.dlrRoutes) await this.loadDlrRoutes(log);
-          rows = this.dlrRoutes ? this.inferDlr(rows) : [];
+        if (mode === 'dlr' || mode === 'tram') {
+          if (!this.routes[mode]) await this.loadRoutes(mode, log);
+          if (!this.routes[mode]) rows = [];
+          else rows = mode === 'dlr' ? this.inferDlr(rows) : this.locateTrams(rows);
         }
         all.push(...rows);
       } catch (e) {
@@ -252,26 +261,55 @@ class TubeStore {
     }
   }
 
-  // The DLR's routes in running order, both ways, so predictions can be
-  // laid out along them. Fetched once; tried again next poll if it fails.
-  async loadDlrRoutes(log = console) {
+  // A line's routes in running order, both ways, so predictions can be laid
+  // out along them. Fetched once; tried again next poll if it fails.
+  async loadRoutes(line, log = console) {
     try {
-      const routes = [], names = {};
+      const routes = [];
       for (const dir of ['outbound', 'inbound']) {
-        const r = await fetch(seqUrl(dir), { signal: AbortSignal.timeout(20000) });
+        const r = await fetch(seqUrl(line, dir), { signal: AbortSignal.timeout(20000) });
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         const doc = await r.json();
-        for (const s of doc.stations || []) names[s.id] = s.name;
+        for (const st of doc.stations || []) this.stopNames[st.id] = st.name;
         for (const o of doc.orderedLineRoutes || []) {
           if (o.naptanIds && o.naptanIds.length > 1) routes.push(o.naptanIds);
         }
       }
       if (!routes.length) throw new Error('no routes');
-      this.dlrRoutes = routes;
-      this.dlrNames = names;
+      this.routes[line] = routes;
     } catch (e) {
-      log.error(`TfL DLR routes: ${e.message}`);
+      log.error(`TfL ${line} routes: ${e.message}`);
     }
+  }
+
+  // Trams: each has an id, and its nearest prediction is its next stop. The
+  // stop before that, on a route that goes on to its destination, is where
+  // it has come from.
+  locateTrams(rows, now = Date.now()) {
+    const best = new Map();
+    for (const r of rows) {
+      const vid = String(r.vehicleId || '').trim();
+      if (!vid) continue;
+      const secs = (Date.parse(r.expectedArrival) - now) / 1000;
+      if (!Number.isFinite(secs) || secs < -30 || secs > 3600) continue;
+      const cur = best.get(vid);
+      if (!cur || secs < cur._secs) best.set(vid, { ...r, _secs: secs });
+    }
+    const out = [];
+    for (const r of best.values()) {
+      let prev = null;
+      for (const ids of this.routes.tram) {
+        const i = ids.indexOf(r.naptanId);
+        if (i < 1) continue;
+        const d = r.destinationNaptanId ? ids.indexOf(r.destinationNaptanId) : -1;
+        if (d !== -1 && d < i) continue;            // that route runs the other way
+        prev = this.stopNames[ids[i - 1]];
+        if (d !== -1) break;                        // a route to its destination: best
+      }
+      out.push({ ...r, currentLocation: r._secs < 20 || !prev
+        ? 'At Platform' : `Between ${prev} and ${r.stationName}` });
+    }
+    return out;
   }
 
   // The DLR gives, for each station, when the next trains will arrive and
@@ -300,7 +338,7 @@ class TubeStore {
       // The route that best explains these stations: the one passing most
       // of them before it reaches the destination.
       let order = null, score = 0;
-      for (const ids of this.dlrRoutes) {
+      for (const ids of this.routes.dlr) {
         const end = ids.indexOf(dest);
         if (end < 1) continue;
         const part = ids.slice(0, end);
@@ -314,7 +352,7 @@ class TubeStore {
         if (!hit) continue;
         if (prevSecs === null || hit.secs < prevSecs + 20) {
           found.push({ dest, idx: k, r: hit.r, secs: hit.secs,
-            from: k > 0 ? this.dlrNames[order[k - 1]] : null });
+            from: k > 0 ? this.stopNames[order[k - 1]] : null });
         }
         prevSecs = hit.secs;
       }

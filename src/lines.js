@@ -11,6 +11,54 @@ const path = require('path');
 
 const FILE = path.join(__dirname, '..', 'data', 'lines.json');
 const SIMPLIFY_DEG = 0.0003;  // about 25 m: these are drawn, not routed on
+const STATIONS_FILE = path.join(__dirname, '..', 'data', 'stations.json');
+const STATION_NEAR_M = 120;   // a station this close to a line is on it
+
+// Every National Rail station, [name, lat, lon, crs], for dots on the map.
+let stationList = null;
+function stations() {
+  if (stationList) return stationList;
+  try { stationList = JSON.parse(fs.readFileSync(STATIONS_FILE, 'utf8')); } catch { stationList = []; }
+  return stationList;
+}
+
+// The stations a drawn line passes, in no particular order. Segments are
+// bucketed into a coarse grid first so each station only checks the bits of
+// line near it.
+function stationsOn(pts) {
+  const CELL = 0.01, grid = new Map();
+  const key = (a, b) => `${a},${b}`;
+  for (let i = 1; i < pts.length; i++) {
+    const [y1, x1] = pts[i - 1], [y2, x2] = pts[i];
+    for (let a = Math.floor(Math.min(y1, y2) / CELL); a <= Math.floor(Math.max(y1, y2) / CELL); a++) {
+      for (let b = Math.floor(Math.min(x1, x2) / CELL); b <= Math.floor(Math.max(x1, x2) / CELL); b++) {
+        const k = key(a, b);
+        if (!grid.has(k)) grid.set(k, []);
+        grid.get(k).push(i);
+      }
+    }
+  }
+  const out = [];
+  for (const st of stations()) {
+    const [name, lat, lon] = st;
+    const a = Math.floor(lat / CELL), b = Math.floor(lon / CELL);
+    const kx = 111320 * Math.cos(lat * Math.PI / 180), ky = 110574;
+    let best = Infinity;
+    for (let da = -1; da <= 1 && best > STATION_NEAR_M; da++) {
+      for (let db = -1; db <= 1; db++) {
+        for (const i of grid.get(key(a + da, b + db)) || []) {
+          const [y1, x1] = pts[i - 1], [y2, x2] = pts[i];
+          const ax = (x1 - lon) * kx, ay = (y1 - lat) * ky, bx = (x2 - lon) * kx, by = (y2 - lat) * ky;
+          const dx = bx - ax, dy = by - ay, len = dx * dx + dy * dy;
+          const t = len ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len)) : 0;
+          best = Math.min(best, Math.hypot(ax + t * dx, ay + t * dy));
+        }
+      }
+    }
+    if (best <= STATION_NEAR_M) out.push([name, lat, lon]);
+  }
+  return out;
+}
 
 // Douglas-Peucker, on lat/lon directly. Good enough for display at this scale.
 function simplify(pts, eps) {
@@ -45,7 +93,33 @@ function tidy(name) {
     .replace(/\bSt\. /g, 'St ');
 }
 
+// The nearest station to a point, if there is one within reach.
+function nearestStation(lat, lon, maxM) {
+  let best = null, bd = maxM;
+  const kx = 111320 * Math.cos(lat * Math.PI / 180);
+  for (const st of stations()) {
+    const d = Math.hypot((st[2] - lon) * kx, (st[1] - lat) * 110574);
+    if (d < bd) { bd = d; best = st; }
+  }
+  return best;
+}
+
 class Lines {
+  // Stations along the drawn line, plus the station at each of the line's
+  // own waypoints - the ends especially, where the track can stop a few
+  // hundred metres short of where the station is recorded.
+  stationsFor(pts, tiplocs) {
+    const out = stationsOn(pts);
+    const have = new Set(out.map(s => s[0]));
+    for (const t of tiplocs) {
+      const l = this.locations.get(t);
+      if (!l) continue;
+      const st = nearestStation(l.lat, l.lon, 500);
+      if (st && !have.has(st[0])) { have.add(st[0]); out.push([st[0], st[1], st[2]]); }
+    }
+    return out;
+  }
+
   constructor(track, locations) {
     this.track = track;
     this.locations = locations;
@@ -122,6 +196,7 @@ class Lines {
       // rails, so the map can say so rather than quietly lying.
       approx: straightJoins > 0,
       path: line,
+      stations: this.stationsFor(line, stops),
     };
   }
 }
