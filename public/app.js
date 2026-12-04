@@ -685,50 +685,131 @@
       shownLines.delete(id);
       if (selectedLine === id) selectLine(null);
     }
-    stationsDirty = true;
-    queueMicrotask(refreshStations);
+    if (!stationsDirty) { stationsDirty = true; queueMicrotask(refreshStations); }
   }
 
-  // ---- station dots on the shown lines ----
-  // Small white dots, drawn above the lines and below the trains, only once
-  // zoomed in far enough for them to be told apart.
+  // ---- stations on the shown lines, drawn like the tube map ----
+  // A station on one line is a short tick off the side of the line, in the
+  // line's colour. A station shared by more than one shown line is an
+  // interchange: a white ring with a dark edge, and where the lines' stops
+  // sit apart they are joined by a short link, as TfL draws them. Drawn
+  // above the lines and below the trains, from zoom 11, and rebuilt at each
+  // zoom because the tick lengths are in screen pixels.
   const STATION_ZOOM = 11;
   const stationLayer = L.layerGroup().addTo(map);
-  let stationsDirty = true, stationsZoomed = null;
-  const stationRadius = () => { const z = map.getZoom(); return z >= 15 ? 5 : z >= 13 ? 4 : 3; };
+  let stationsDirty = true;
+  const INK = '#1c2430';
+
+  // Where each of a line's stations meets the line, and which way the line
+  // runs there. Worked out once per line.
+  function stationSnaps(o) {
+    if (o.snaps) return o.snaps;
+    const parts = o.def.paths && o.def.paths.length ? o.def.paths : [o.def.path];
+    o.snaps = [];
+    for (const [name, lat, lon] of o.def.stations || []) {
+      const kx = Math.cos(lat * Math.PI / 180);
+      let best = Infinity, at = null, dir = null;
+      for (const pts of parts) {
+        if (!pts) continue;
+        for (let i = 1; i < pts.length; i++) {
+          const [y1, x1] = pts[i - 1], [y2, x2] = pts[i];
+          const ax = (x1 - lon) * kx, ay = y1 - lat, dx = (x2 - x1) * kx, dy = y2 - y1;
+          const len = dx * dx + dy * dy;
+          const t = len ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len)) : 0;
+          const d = Math.hypot(ax + t * dx, ay + t * dy);
+          if (d < best) { best = d; at = [y1 + t * (y2 - y1), x1 + t * (x2 - x1)]; dir = [pts[i - 1], pts[i]]; }
+        }
+      }
+      // More than about 400 m off the drawn line: not really on it.
+      if (at && best * 111000 < 400) o.snaps.push({ name, lat, lon, at, dir, colour: o.def.colour });
+    }
+    return o.snaps;
+  }
+
   function refreshStations() {
-    const zoomed = map.getZoom() >= STATION_ZOOM;
-    if (!stationsDirty && zoomed === stationsZoomed) return;
     stationsDirty = false;
-    stationsZoomed = zoomed;
     stationLayer.clearLayers();
-    if (!zoomed) return;
-    const seen = new Set();
-    const r = stationRadius();
+    const z = map.getZoom();
+    if (z < STATION_ZOOM) return;
+    const tickPx = z >= 15 ? 9 : z >= 13 ? 7 : 5;
+    const ringR = z >= 15 ? 6 : z >= 13 ? 5 : 4;
+
+    // Every station stop on every shown line, then grouped: stops within
+    // 200 m of each other are one station.
+    const stops = [];
     for (const id of shownLines) {
       const o = lineObjs.get(id);
-      if (!o || !o.def.stations) continue;
-      for (const [name, lat, lon] of o.def.stations) {
-        const k = `${name.toLowerCase()}|${lat.toFixed(3)}|${lon.toFixed(3)}`;
-        if (seen.has(k)) continue;
-        seen.add(k);
-        const m = L.circleMarker([lat, lon], {
-          radius: r, weight: 1.5, color: '#1c2430', fillColor: '#fff', fillOpacity: 1,
-        });
-        m.bindTooltip(esc(name), { direction: 'top', offset: [0, -4], className: 'line-tip' });
-        m.on('click', () => { layerClickAt = performance.now(); });
-        stationLayer.addLayer(m);
-        m.bringToBack();
+      if (o) for (const sn of stationSnaps(o)) stops.push(sn);
+    }
+    const CELL = 0.002, grid = new Map(), groupOf = new Array(stops.length).fill(-1);
+    const groups = [];
+    stops.forEach((sn, i) => {
+      const ca = Math.floor(sn.lat / CELL), cb = Math.floor(sn.lon / CELL);
+      let g = -1;
+      for (let da = -1; da <= 1 && g < 0; da++) {
+        for (let db = -1; db <= 1 && g < 0; db++) {
+          for (const j of grid.get(`${ca + da}:${cb + db}`) || []) {
+            const o = stops[j];
+            const m = Math.hypot((o.lat - sn.lat) * 111000, (o.lon - sn.lon) * 111000 * Math.cos(sn.lat * Math.PI / 180));
+            if (m < 200) { g = groupOf[j]; break; }
+          }
+        }
       }
+      if (g < 0) { g = groups.length; groups.push([]); }
+      groupOf[i] = g;
+      groups[g].push(sn);
+      const k = `${ca}:${cb}`;
+      if (!grid.has(k)) grid.set(k, []);
+      grid.get(k).push(i);
+    });
+
+    const add = layer => { stationLayer.addLayer(layer); layer.bringToBack(); return layer; };
+    const label = (layer, name) => {
+      layer.bindTooltip(esc(name), { direction: 'top', offset: [0, -4], className: 'line-tip' });
+      layer.on('click', () => { layerClickAt = performance.now(); });
+    };
+    for (const g of groups) {
+      const colours = new Set(g.map(sn => sn.colour));
+      const name = g[0].name;
+      if (colours.size === 1) {
+        // A tick off the left-hand side of the line, measured in pixels.
+        const sn = g[0];
+        const p = map.project(sn.at, z);
+        const a = map.project(sn.dir[0], z), b = map.project(sn.dir[1], z);
+        let nx = a.y - b.y, ny = b.x - a.x;
+        const n = Math.hypot(nx, ny) || 1;
+        nx /= n; ny /= n;
+        const end = map.unproject(L.point(p.x + nx * tickPx, p.y + ny * tickPx), z);
+        add(L.polyline([sn.at, end], { color: sn.colour, weight: 3, opacity: 1, lineCap: 'butt', interactive: false }));
+        const hit = add(L.circleMarker(sn.at, { radius: 7, stroke: false, fillOpacity: 0 }));
+        label(hit, name);
+        continue;
+      }
+      // Interchange: a ring where each line stops, joined if they are apart.
+      const spots = [];
+      for (const sn of g) {
+        if (!spots.some(q => map.project(q, z).distanceTo(map.project(sn.at, z)) < ringR)) spots.push(sn.at);
+      }
+      const rings = [];
+      if (spots.length > 1) {
+        for (let i = 1; i < spots.length; i++) {
+          rings.push(L.polyline([spots[0], spots[i]], { color: INK, weight: ringR * 2 - 1, interactive: false }));
+          rings.push(L.polyline([spots[0], spots[i]], { color: '#fff', weight: ringR * 2 - 5, interactive: false }));
+        }
+      }
+      for (const at of spots) {
+        const ring = L.circleMarker(at, { radius: ringR, weight: 2, color: INK, fillColor: '#fff', fillOpacity: 1 });
+        label(ring, name);
+        rings.push(ring);
+      }
+      // Added in reverse so, after each is sent to the back, the rings sit
+      // on top of their links.
+      for (const l of rings.reverse()) add(l);
     }
     // Lines go back behind the stations.
     for (const id of shownLines) { const o = lineObjs.get(id); if (o) showLine(o); }
   }
-  map.on('zoomend', () => {
-    refreshStations();
-    const r = stationRadius();
-    stationLayer.eachLayer(m => m.setRadius(r));
-  });
+  map.on('zoomend', refreshStations);
 
   // ---- the list as a tree: network > group > line ----
   // Groups start folded so the sidebar shows a dozen headings rather than a
