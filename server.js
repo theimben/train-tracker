@@ -20,6 +20,8 @@ const trust = require('./src/trust');
 const darwin = require('./src/darwin');
 const { loadLocations, loadTocNames, loadDarwinTocNames } = require('./src/locations');
 const { Stats } = require('./src/stats');
+const { TypicalLoading } = require('./src/loading');
+const crypto = require('crypto');
 const { TrackNetwork } = require('./src/track');
 const { Lines } = require('./src/lines');
 const { TubeStore } = require('./src/tube');
@@ -106,6 +108,34 @@ if (DEMO) {
       : new TrainStore({ locations: places, tocNames: loadTocNames(), track, tag: 'T', src: 'trust' });
   }
 }
+// Typical loading from the operators' published files (see src/loading.js).
+// TRUST reports by STANOX; the files use TIPLOCs, so each STANOX is matched
+// to the TIPLOCs recorded at the same spot.
+const typical = new TypicalLoading({ dir: path.join(__dirname, 'data', 'state', 'loading'), log });
+{
+  const { tiploc, stanox } = loadLocations();
+  const byCoord = new Map();
+  for (const [t, l] of tiploc) {
+    const k = `${l.lat},${l.lon}`;
+    if (!byCoord.has(k)) byCoord.set(k, []);
+    byCoord.get(k).push(t);
+  }
+  const tiplocsAt = s => {
+    const l = stanox.get(s);
+    return l ? byCoord.get(`${l.lat},${l.lon}`) || [] : [];
+  };
+  for (const st of Object.values(stores)) {
+    st.typical = typical;
+    st.tiplocsAt = tiplocsAt;
+  }
+}
+// Everything already sent was built without the new figures.
+function refreshTypical() {
+  for (const st of Object.values(stores)) {
+    if (st.trains) for (const t of st.trains.values()) if ('dirty' in t || '_ser' in t) t.dirty = true;
+  }
+}
+
 // London Underground, from TfL's own API. Not a Kafka feed and nothing to do
 // with the marketplace: Underground trains do not report to Network Rail at
 // all. Off in demo mode, and with TUBE=off.
@@ -307,7 +337,7 @@ const server = http.createServer((req, res) => {
       };
     }
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ feed: FEED, feeds: FEEDS, merged: mergedSummary(), perFeed: per, tflRail: TFL_RAIL.map(g => ({ name: g.name, using: g.use || null, counts: g.counts || null })),
+    return res.end(JSON.stringify({ feed: FEED, feeds: FEEDS, merged: mergedSummary(), perFeed: per, typicalLoading: { files: typical.summary(), onMap: (() => { let live = 0, typ = 0; for (const t of lastSent.values()) { if (Number.isFinite(t.load)) live++; else if (t.loadTyp) typ++; } return { live, typical: typ }; })() }, tflRail: TFL_RAIL.map(g => ({ name: g.name, using: g.use || null, counts: g.counts || null })),
       wikipediaTitlesNotFound: wikiMisses() }, null, 2));
   }
   // Everything known about one train, fetched when the panel opens it. Kept
@@ -349,6 +379,41 @@ const server = http.createServer((req, res) => {
   if (p === '/api/snapshot') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify({ ...hello(), trains: [...lastSent.values()], summary: mergedSummary() }));
+  }
+  // Uploading an operator's passenger loading file. Needs ADMIN_TOKEN, set
+  // in the server's environment; without it uploads are switched off.
+  if (p === '/api/admin/loading' && req.method === 'POST') {
+    const want = process.env.ADMIN_TOKEN || '';
+    const got = String(req.headers['x-admin-token'] || '');
+    const ok = want.length >= 16 && got.length === want.length
+      && crypto.timingSafeEqual(Buffer.from(got), Buffer.from(want));
+    if (!ok) {
+      res.writeHead(want ? 403 : 503, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ error: want ? 'Wrong admin token' : 'Uploads are off: ADMIN_TOKEN is not set on the server' }));
+    }
+    const op = String(url.searchParams.get('op') || '').toLowerCase();
+    const name = String(url.searchParams.get('name') || '');
+    const chunks = [];
+    let size = 0;
+    req.on('data', c => {
+      size += c.length;
+      if (size > 80 * 1024 * 1024) { res.writeHead(413); res.end('{"error":"File too large"}'); req.destroy(); return; }
+      chunks.push(c);
+    });
+    req.on('end', async () => {
+      if (res.writableEnded) return;
+      try {
+        const report = await typical.importFile(op, Buffer.concat(chunks), name);
+        refreshTypical();
+        log.info(`Typical loading imported for ${op}: ${report.services} services, period ${report.period}`);
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(report));
+      } catch (e) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: e.message }));
+      }
+    });
+    return;
   }
   if (p === '/api/stats') {
     res.writeHead(200, { 'Content-Type': 'application/json' });

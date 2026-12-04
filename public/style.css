@@ -480,3 +480,5 @@ footer .credit { font-size: 11px; opacity: 0.85; }
 .pill.busy::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--c); }
 #colourby { margin-bottom: 8px; }
 .legend[hidden], .note[hidden] { display: none; }
+
+.legend i.typ { border-color: #5b6573; }

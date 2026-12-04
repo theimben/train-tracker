@@ -349,6 +349,10 @@ class DarwinStore {
 
     const toEpoch = secs => ssdToEpoch(t.ssd, secs);
     const first = placed[0];
+    // Where the train last left (or will first leave), for typical loading.
+    const typAt = lastIdx >= 0 ? line[lastIdx] : first;
+    const typTpls = [typAt.tpl];
+    const typDep = typAt.schedDep ?? typAt.schedPass ?? typAt.schedArr;
     let from = null, to = null, dep = null, run = 0, event = '', platform = '', path = null;
     let legId = '';
     let terminated = t.terminated;
@@ -448,8 +452,10 @@ class DarwinStore {
       last: lastIdx >= 0 ? toEpoch(line[lastIdx].best) : null,
       term: terminated,
       trail: t.trail,
-      // How full, 0-100, where the operator publishes it.
+      // How full, 0-100, where the operator publishes it live; failing that,
+      // how full it usually is leaving here (operators' period averages).
       load: t.loading && Number.isFinite(t.loading.pct) ? t.loading.pct : null,
+      loadTyp: t.loading && Number.isFinite(t.loading.pct) ? null : this.typicalAt(t, typTpls, typDep),
     };
   }
 
@@ -622,6 +628,15 @@ class DarwinStore {
   }
 
   // When a train's timetable says it should be finished.
+  // Typical loading for this train leaving one of `tpls`, on its own day.
+  typicalAt(t, tpls, depSecs) {
+    if (!this.typical || !t.ssd) return null;
+    // Times run past midnight as 24:xx; the day is the timetable's day.
+    const day = new Date(`${t.ssd}T12:00:00Z`).getUTCDay();
+    const depMin = Number.isFinite(depSecs) ? Math.floor(depSecs / 60) % 1440 : null;
+    return this.typical.lookup({ uid: t.uid, hc: t.hc, day, tpls, depMin });
+  }
+
   // Trains that call at one of `fromTpls` and later at one of `toTpls`, as
   // the stats page's route tracker wants them: when each was due and when it
   // actually went, in epoch ms. Public calls only, so a train running

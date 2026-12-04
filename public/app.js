@@ -76,9 +76,14 @@
   let colourBy = 'punctuality';
   try { if (localStorage.getItem('traintracker.colourby') === 'busy') colourBy = 'busy'; } catch { /* fine */ }
 
+  // Live figure if there is one, else the operator's typical one.
+  const loadOf = t => (Number.isFinite(t.load) ? t.load : t.loadTyp ? t.loadTyp.pct : null);
+  // Typical figures get a grey ring instead of white, so live stands out.
+  const ringFor = t => (colourBy === 'busy' && !Number.isFinite(t.load) && t.loadTyp ? '#5b6573' : '#fff');
+
   function colourFor(t) {
     if (colourBy === 'busy') {
-      const b = busyLevel(t.load);
+      const b = busyLevel(loadOf(t));
       return b ? b.c : NO_LOAD;
     }
     // The Underground has no delay figures, so those trains carry their
@@ -204,7 +209,7 @@
     entry.data = t;
     entry.metrics = metrics;
     entry.marker._trainId = t.id;
-    entry.marker.setStyle({ fillColor: colourFor(t) });
+    entry.marker.setStyle({ fillColor: colourFor(t), color: ringFor(t) });
     entry.marker.setTooltipContent(`${esc(t.hc)} · ${esc(statusText(t))}`);
     applyVisibility(entry);
   }
@@ -509,7 +514,9 @@
       <div class="d-pills">
         <span class="pill" style="--c:${punctualityColour(t)}">${esc(statusText(t))}</span>
         <span class="pill ghost">${esc(catName)}</span>
-        ${busyLevel(t.load) ? `<span class="pill busy" style="--c:${busyLevel(t.load).c}">${esc(busyLevel(t.load).name)} · ${t.load}% full</span>` : ''}
+        ${busyLevel(t.load) ? `<span class="pill busy" style="--c:${busyLevel(t.load).c}">${esc(busyLevel(t.load).name)} · ${t.load}% full</span>`
+          : t.loadTyp && busyLevel(t.loadTyp.pct) ? `<span class="pill busy" style="--c:${busyLevel(t.loadTyp.pct).c}"
+            title="The operator's average for this train leaving its last stop on this weekday${t.loadTyp.n ? `, from ${t.loadTyp.n} count${t.loadTyp.n === 1 ? '' : 's'}` : ''}. Not a live figure.">Usually ${esc(busyLevel(t.loadTyp.pct).name.toLowerCase())} · ${t.loadTyp.pct}% of seats</span>` : ''}
         ${d && d.cancelled ? '<span class="pill" style="--c:var(--late3)">Cancelled</span>' : ''}
       </div>`;
 
@@ -1515,12 +1522,16 @@
     $('legend-punctuality').hidden = colourBy !== 'punctuality';
     $('legend-busy').hidden = colourBy !== 'busy';
     $('busy-note').hidden = colourBy !== 'busy';
-    for (const e of trains.values()) e.marker.setStyle({ fillColor: colourFor(e.data) });
-    let known = 0;
-    for (const e of trains.values()) if (Number.isFinite(e.data.load)) known++;
-    $('busy-count').textContent = `${known.toLocaleString()} of ${trains.size.toLocaleString()} trains have a figure right now.`;
+    for (const e of trains.values()) e.marker.setStyle({ fillColor: colourFor(e.data), color: ringFor(e.data) });
+    let live = 0, typ = 0;
+    for (const e of trains.values()) {
+      if (Number.isFinite(e.data.load)) live++;
+      else if (e.data.loadTyp) typ++;
+    }
+    $('busy-count').textContent = `Right now ${live.toLocaleString()} trains have a live figure and ${typ.toLocaleString()} a typical one, of ${trains.size.toLocaleString()}.`;
   }
   $('legend-busy').innerHTML = BUSY.map(b => `<li><i style="--c:${b.c}"></i>${b.name}</li>`).join('')
+    + `<li><i class="typ" style="--c:${BUSY[2].c}"></i>Grey ring: typical for this train, not live</li>`
     + `<li><i style="--c:${NO_LOAD}"></i>No figure published</li>`;
   $('colourby').addEventListener('change', e => {
     colourBy = e.target.value;

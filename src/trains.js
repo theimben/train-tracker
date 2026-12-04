@@ -14,6 +14,19 @@ const STALE_AFTER_MS = 60 * 60 * 1000;    // no report for an hour -> drop
 const TERMINATED_LINGER_MS = 3 * 60 * 1000; // keep finished trains briefly
 const TRAIL_LENGTH = 12;
 
+// Today's weekday in London, 0 = Sunday.
+// Formatters are slow to make, so made once.
+const WEEKDAY_FMT = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', weekday: 'short' });
+const HM_FMT = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' });
+const londonWeekday = () => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(WEEKDAY_FMT.format(new Date()));
+
+// Minutes after midnight in London for a time in ms, or null.
+function londonMinute(ms) {
+  if (!ms) return null;
+  const p = HM_FMT.formatToParts(new Date(ms)).reduce((o, x) => (o[x.type] = +x.value, o), {});
+  return p.hour * 60 + p.minute;
+}
+
 class TrainStore {
   constructor({ locations, tocNames = {}, track = null, tag = 'T', src = 'trust' }) {
     // Ids carry the feed they came from, so two feeds can share one map
@@ -192,6 +205,10 @@ class TrainStore {
       originDep: t.originDep,
       from: { n: t.from.name, lat: t.from.lat, lon: t.from.lon },
       to: t.to ? { n: t.to.name, lat: t.to.lat, lon: t.to.lon } : null,
+      // How full it usually is leaving here, from the operator's averages.
+      loadTyp: this.typical && this.tiplocsAt
+        ? this.typical.lookup({ uid: t.uid, hc: t.headcode, day: londonWeekday(),
+          tpls: this.tiplocsAt(t.from.stanox), depMin: londonMinute(t.departedAt) }) : null,
       dep: t.departedAt,
       run: t.runTimeMs,
       path,
