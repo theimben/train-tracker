@@ -12,7 +12,9 @@
   // ---------- map ----------
   const map = L.map('map', { preferCanvas: true, zoomControl: false, worldCopyJump: false, minZoom: 5 });
   L.control.zoom({ position: 'topright' }).addTo(map);
-  map.fitBounds([[49.9, -6.4], [58.7, 1.8]], { paddingTopLeft: [320, 0] });
+  // Opens on London, where the Underground, DLR, Elizabeth line and
+  // Overground are; zoom out for the rest of the country.
+  map.fitBounds([[51.40, -0.42], [51.62, 0.12]], { paddingTopLeft: [320, 0] });
 
   // Standard OpenStreetMap tiles: no API key needed. (CARTO's basemaps now
   // require one and serve an "API KEY REQUIRED" image without it.) OSM draws
@@ -581,10 +583,17 @@
   // wins, and the line is only picked up in the gaps between trains.
   const lineLayer = L.layerGroup().addTo(map);
   const lineObjs = new Map();   // id -> { def, poly }
-  const LINES_KEY = 'traintracker.lines';
+  // v2: the default changed to "London's TfL network only", so earlier saved
+  // choices are set aside once and everyone starts from the new default.
+  const LINES_KEY = 'traintracker.lines.v2';
+  const DEFAULT_GROUPS = new Set(['London Underground', 'Elizabeth line & DLR', 'London Overground']);
 
   let shownLines = new Set();
-  try { shownLines = new Set(JSON.parse(localStorage.getItem(LINES_KEY) || '[]')); } catch { /* fine */ }
+  let linesSaved = false;
+  try {
+    const saved = localStorage.getItem(LINES_KEY);
+    if (saved !== null) { shownLines = new Set(JSON.parse(saved)); linesSaved = true; }
+  } catch { /* fine */ }
   const rememberLines = () => {
     try { localStorage.setItem(LINES_KEY, JSON.stringify([...shownLines])); } catch { /* fine */ }
   };
@@ -621,8 +630,9 @@
   // ---- the list as a tree: network > group > line ----
   // Groups start folded so the sidebar shows a dozen headings rather than a
   // hundred and thirty lines; which ones are open is remembered.
-  const OPEN_KEY = 'traintracker.linegroups';
-  let openKeys = new Set(['net:National Rail', 'net:Transport for London']);
+  // v2 alongside the new London default: TfL open, National Rail folded.
+  const OPEN_KEY = 'traintracker.linegroups.v2';
+  let openKeys = new Set(['net:Transport for London']);
   try {
     const saved = localStorage.getItem(OPEN_KEY);
     if (saved) openKeys = new Set(JSON.parse(saved));
@@ -755,7 +765,8 @@
     const merged = new Map();
     for (const id of shownLines) {
       const o = lineObjs.get(id);
-      if (!o || isTubeLine(o)) continue;   // tube lines match by name, below
+      // Tube lines match by name, TfL rail lines by operator - both below.
+      if (!o || isTubeLine(o) || opForLine(o) !== undefined) continue;
       for (const [k, pts] of lineIndex(o)) {
         let a = merged.get(k);
         if (!a) merged.set(k, a = []);
@@ -772,6 +783,13 @@
     // Its real position now: a hidden marker is not moved, so its own
     // latlng would be out of date.
     const [lat, lon] = position(entry);
+    // An Elizabeth line or Overground train on one of those lines.
+    for (const id of shownLines) {
+      const o = lineObjs.get(id);
+      if (!o) continue;
+      const op = opForLine(o);
+      if (op && op === entry.data.toc && distanceToLine(o, lat, lon) <= NEAR_KM) return true;
+    }
     const m = shownLinesIndex();
     const ca = Math.round(lat / CELL), cb = Math.round(lon / CELL);
     const kx = 111.32 * Math.cos(lat * Math.PI / 180), lim = NEAR_KM * NEAR_KM;
@@ -823,10 +841,22 @@
   // trains are never claimed by a National Rail line.
   const isTubeLine = o => o.def.group === 'London Underground';
   const tubeLineOf = t => (t.src === 'tube' ? `tfl-${t.toc}` : null);
+  // The Elizabeth line and the Overground run as National Rail services, so
+  // their trains come from Darwin. Those lines claim only their own
+  // operator's trains (and only near the line), so a GWR train sharing the
+  // Elizabeth line's tracks out to Reading is not counted as one. The DLR
+  // has no trains to claim.
+  const TFL_RAIL_OP = { 'tfl-elizabeth': 'XR', 'tfl-dlr': null };
+  const opForLine = o => {
+    if (o.def.group === 'London Overground') return 'LO';
+    if (o.def.id in TFL_RAIL_OP) return TFL_RAIL_OP[o.def.id];
+    return undefined;   // an ordinary National Rail line: any train near it
+  };
 
   function trainsOnLine(o) {
     const out = [];
     const tube = isTubeLine(o);
+    const op = opForLine(o);
     for (const entry of trains.values()) {
       if (!visible(entry.data)) continue;
       const own = tubeLineOf(entry.data);
@@ -834,6 +864,7 @@
         if (own === o.def.id) out.push({ t: entry.data, d: 0 });
         continue;
       }
+      if (op !== undefined && entry.data.toc !== op) continue;
       const p = entry.marker.getLatLng();
       const d = distanceToLine(o, p.lat, p.lng);
       if (d <= NEAR_KM) out.push({ t: entry.data, d });
@@ -967,6 +998,12 @@
     }
     if (!defs.length) { $('lines').innerHTML = '<li class="muted">No lines defined.</li>'; return; }
 
+    // First visit: London's TfL network on, every National Rail line off.
+    if (!linesSaved) {
+      shownLines = new Set(defs.filter(d => DEFAULT_GROUPS.has(d.group)).map(d => d.id));
+      rememberLines();
+    }
+
     // Network, then group, in the order they first appear in the data.
     const nets = [];
     const groupsOf = new Map();
@@ -975,6 +1012,8 @@
       if (!groupsOf.has(n)) { groupsOf.set(n, []); nets.push(n); }
       if (!groupsOf.get(n).includes(g)) groupsOf.get(n).push(g);
     }
+    // London's network first: it is what the map opens on.
+    nets.sort((a, b) => (b === 'Transport for London') - (a === 'Transport for London'));
     const heading = (cls, net, group, label) => `
       <li class="${cls}" data-net="${esc(net)}"${group ? ` data-group="${esc(group)}"` : ''}>
         <button type="button" class="tw" aria-expanded="false" aria-label="Show or hide ${esc(label)}"></button>

@@ -60,6 +60,8 @@ class TubeStore {
           this.byName.set(k, { ...s, name: display(s.name) });
         }
       }
+      this.lineById = Object.fromEntries(this.lines.map(l => [l.id, l]));
+      this.legCache = new Map();
       this.colours = Object.fromEntries(this.lines.map(l => [l.id, l.colour]));
       this.names = Object.fromEntries(this.lines.map(l => [l.id, l.name]));
       this.ok = this.byName.size > 0;
@@ -83,6 +85,117 @@ class TubeStore {
       approx: false,
       paths: l.paths,
     }));
+  }
+
+  // The stretch of real track between two stations on a line, so a train
+  // follows the curves rather than cutting straight across. The geometry
+  // comes in pieces that do not line up with stations - one station-to-
+  // station run is often split over two - so each line's pieces are joined
+  // into a small network and the route between the two stations found
+  // through it. Found by position, not station code, because the geometry
+  // and TfL do not always use the same codes.
+  lineGraph(line) {
+    if (!this.graphs) this.graphs = new Map();
+    if (this.graphs.has(line)) return this.graphs.get(line);
+    const l = this.lineById[line];
+    const nodes = [], adj = [], index = new Map();
+    // Points within about ten metres are treated as the same place, which
+    // is what stitches the end of one piece to the start of the next.
+    const node = p => {
+      const k = `${p[0].toFixed(4)},${p[1].toFixed(4)}`;
+      let i = index.get(k);
+      if (i === undefined) { i = nodes.length; index.set(k, i); nodes.push(p); adj.push([]); }
+      return i;
+    };
+    const km = (a, b) => Math.hypot((a[0] - b[0]) * 111, (a[1] - b[1]) * 69);
+    const ends = [];
+    for (const p of (l && l.paths) || []) {
+      for (let i = 1; i < p.length; i++) {
+        const a = node(p[i - 1]), b = node(p[i]);
+        if (a === b) continue;
+        const w = km(p[i - 1], p[i]);
+        adj[a].push([b, w]);
+        adj[b].push([a, w]);
+      }
+      if (p.length > 1) ends.push(node(p[0]), node(p[p.length - 1]));
+    }
+    // Pieces do not always meet exactly; join any two piece ends that are
+    // within 60 metres, so the network has no gaps at the joins.
+    for (let i = 0; i < ends.length; i++) {
+      for (let j = i + 1; j < ends.length; j++) {
+        const a = ends[i], b = ends[j];
+        if (a === b) continue;
+        const w = km(nodes[a], nodes[b]);
+        if (w < 0.06) { adj[a].push([b, w]); adj[b].push([a, w]); }
+      }
+    }
+    const g = { nodes, adj };
+    this.graphs.set(line, g);
+    return g;
+  }
+
+  // Both stations on the same piece of track: cut out the part between.
+  onePiece(line, a, b) {
+    const km = (p, s) => Math.hypot((p[0] - s.lat) * 111, (p[1] - s.lon) * 69);
+    const l = this.lineById[line];
+    let best = null;
+    for (const p of (l && l.paths) || []) {
+      let ia = -1, da = Infinity, ib = -1, db = Infinity;
+      for (let i = 0; i < p.length; i++) {
+        const x = km(p[i], a), y = km(p[i], b);
+        if (x < da) { da = x; ia = i; }
+        if (y < db) { db = y; ib = i; }
+      }
+      if (da < 0.35 && db < 0.35 && ia !== ib && (!best || da + db < best.s)) best = { p, ia, ib, s: da + db };
+    }
+    if (!best) return null;
+    const { p, ia, ib } = best;
+    const out = ia < ib ? p.slice(ia, ib + 1) : p.slice(ib, ia + 1).reverse();
+    out[0] = [a.lat, a.lon];
+    out[out.length - 1] = [b.lat, b.lon];
+    return out;
+  }
+
+  legPath(line, a, b) {
+    const key = `${line}|${a.name}|${b.name}`;
+    if (this.legCache.has(key)) return this.legCache.get(key);
+    const g = this.lineGraph(line);
+    const km = (p, s) => Math.hypot((p[0] - s.lat) * 111, (p[1] - s.lon) * 69);
+    let ia = -1, da = Infinity, ib = -1, db = Infinity;
+    g.nodes.forEach((p, i) => {
+      const x = km(p, a), y = km(p, b);
+      if (x < da) { da = x; ia = i; }
+      if (y < db) { db = y; ib = i; }
+    });
+    let out = this.onePiece(line, a, b);
+    if (!out && da < 0.35 && db < 0.35 && ia !== ib) {
+      // Dijkstra; these graphs are a few thousand nodes at most.
+      const dist = new Float64Array(g.nodes.length).fill(Infinity);
+      const prev = new Int32Array(g.nodes.length).fill(-1);
+      const done = new Uint8Array(g.nodes.length);
+      dist[ia] = 0;
+      for (;;) {
+        let u = -1, best = Infinity;
+        for (let i = 0; i < dist.length; i++) if (!done[i] && dist[i] < best) { best = dist[i]; u = i; }
+        if (u < 0 || u === ib) break;
+        done[u] = 1;
+        for (const [v, w] of g.adj[u]) if (dist[u] + w < dist[v]) { dist[v] = dist[u] + w; prev[v] = u; }
+      }
+      const straight = Math.hypot((a.lat - b.lat) * 111, (a.lon - b.lon) * 69);
+      // A long way round means the two stations are not really neighbours
+      // on this line - usually a train TfL has filed under the wrong line -
+      // so leave it straight rather than send it on a tour.
+      if (dist[ib] < Infinity && dist[ib] < straight * 2.5 + 0.5) {
+        out = [];
+        for (let v = ib; v !== -1; v = prev[v]) out.push(g.nodes[v]);
+        out.reverse();
+        out[0] = [a.lat, a.lon];
+        out[out.length - 1] = [b.lat, b.lon];
+      }
+    }
+    if (this.legCache.size > 5000) this.legCache.clear();
+    this.legCache.set(key, out);
+    return out;
   }
 
   place(name) {
@@ -225,7 +338,7 @@ class TubeStore {
       to: t.to ? { n: t.to.name, lat: t.to.lat, lon: t.to.lon } : null,
       dep: t.to ? t.dep : null,
       run,
-      path: null,
+      path: t.to ? this.legPath(t.line, t.from, t.to) : null,
       legId: t.legId,
       last: t.lastSeen,
       term: false,
