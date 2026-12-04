@@ -160,7 +160,7 @@
   "group": "Intercity main lines",
   "tiplocs": [
    "BHAMNWS",
-   "TMWTHLL",
+   "TMWTHHL",
    "BURTNOT",
    "DRBY",
    "CHFD",
@@ -554,7 +554,7 @@
   "tiplocs": [
    "FENCHRS",
    "BARKING",
-   "UPMNSP6",
+   "UPMNSTR",
    "BASILDN",
    "STHCENT",
    "SHBRYNS"

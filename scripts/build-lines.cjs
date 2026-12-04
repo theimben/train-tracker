@@ -25,7 +25,7 @@ const OVERRIDE = {
   'Georgemas Junction': 'GRGMASJ', 'Llandrindod': 'LLDODW', 'Dunkeld & Birnam': 'DUNKELD',
   'Arrochar & Tarbet': 'ARCHRAT',
   'London Bridge': 'LNDNBDC', 'St Albans City': 'STALBCY', 'Willesden Junction': 'WLSDJHL',
-  'Tamworth': 'TMWTHLL', 'Liverpool Lime Street': 'LVRPLSH', 'Mansfield': 'MFLDTWN',
+  'Tamworth': 'TMWTHHL', 'Upminster': 'UPMNSTR', 'Liverpool Lime Street': 'LVRPLSH', 'Mansfield': 'MFLDTWN',
   'Aberdare': 'ABDARE',
 };
 

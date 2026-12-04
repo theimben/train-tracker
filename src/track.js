@@ -60,12 +60,51 @@ class TrackNetwork {
     return 2 * R * Math.asin(Math.sqrt(h));
   }
 
+  // Every node within `radius` metres of a node, nearest first. A big
+  // station has many parallel tracks, and the one a station happens to be
+  // pinned to is often a platform road that only joins the main line by going
+  // out to a junction and back - which drew lines (and moved trains) on a
+  // detour. Routing from any nearby track avoids that.
+  near(node, radius = 300) {
+    if (!this.grid) {
+      this.grid = new Map();
+      this.nodes.forEach(([la, lo], i) => {
+        if (!this.adj.has(i)) return;        // not on any track
+        const k = `${Math.floor(la / 0.005)}:${Math.floor(lo / 0.008)}`;
+        let a = this.grid.get(k);
+        if (!a) this.grid.set(k, a = []);
+        a.push(i);
+      });
+    }
+    const [la, lo] = this.nodes[node];
+    const ca = Math.floor(la / 0.005), cb = Math.floor(lo / 0.008);
+    const out = [];
+    for (let a = ca - 1; a <= ca + 1; a++) {
+      for (let b = cb - 1; b <= cb + 1; b++) {
+        for (const i of this.grid.get(`${a}:${b}`) || []) {
+          const d = this.gap(node, i);
+          if (d <= radius) out.push([i, d]);
+        }
+      }
+    }
+    if (!out.some(([i]) => i === node)) out.push([node, 0]);
+    return out.sort((x, y) => x[1] - y[1]).slice(0, 40);
+  }
+
+  // A* from any of several start nodes to any of several end nodes. Each
+  // carries a small cost for how far it is from the station itself, so the
+  // pinned track still wins when it is just as good.
   search(src, dst) {
-    if (src === dst) return [];
+    const srcs = Array.isArray(src) ? src : [[src, 0]];
+    const dsts = new Map(Array.isArray(dst) ? dst : [[dst, 0]]);
+    const centre = Array.isArray(dst) ? dst[0][0] : dst;
+    if (srcs.some(([n]) => dsts.has(n))) return [];
     const came = new Map();
-    const g = new Map([[src, 0]]);
+    const g = new Map();
     // Binary heap keyed on estimated total cost.
-    const heap = [[this.gap(src, dst), src]];
+    const heap = [];
+    for (const [n, d] of srcs) { g.set(n, d); heap.push([d + this.gap(n, centre), n]); }
+    heap.sort((x, y) => x[0] - y[0]);
     const push = item => {
       heap.push(item);
       let i = heap.length - 1;
@@ -92,9 +131,10 @@ class TrackNetwork {
       return top;
     };
 
+    let end = null;
     while (heap.length) {
       const [, u] = pop();
-      if (u === dst) break;
+      if (dsts.has(u)) { end = u; break; }
       const gu = g.get(u);
       if (gu > MAX_ROUTE_M) continue;
       for (const [li, v] of this.adj.get(u) || []) {
@@ -102,13 +142,13 @@ class TrackNetwork {
         if (ng < (g.get(v) ?? Infinity)) {
           g.set(v, ng);
           came.set(v, [u, li]);
-          push([ng + this.gap(v, dst), v]);
+          push([ng + (dsts.get(v) || 0) + this.gap(v, centre), v]);
         }
       }
     }
-    if (!came.has(dst)) return null;
+    if (end === null) return null;
     const steps = [];
-    for (let cur = dst; cur !== src;) {
+    for (let cur = end; came.has(cur);) {
       const [u, li] = came.get(cur);
       steps.push([li, this.links[li][1] === cur]); // forward when link ends here
       cur = u;
@@ -142,9 +182,9 @@ class TrackNetwork {
     if (this.cache.has(key)) return this.cache.get(key);
 
     let line = null;
-    const steps = this.search(a, b);
+    const steps = this.search(this.near(a), this.near(b));
     if (steps && steps.length) {
-      const g = this.geometry(steps);
+      const g = this.withoutLoops(this.geometry(steps));
       let len = 0;
       for (let i = 1; i < g.length; i++) len += this.gap0(g[i - 1], g[i]);
       const direct = this.gap(a, b);
@@ -154,6 +194,34 @@ class TrackNetwork {
     if (this.cache.size > CACHE_LIMIT) this.cache.clear();
     this.cache.set(key, line);
     return line;
+  }
+
+  // Cut out any stretch where a route comes back to a point it has already
+  // passed - out to a junction and back again. That happens where a station
+  // sits on a piece of track that only joins the line it needs at a
+  // junction a little way off; on the map it looked like a spur, and a train
+  // would run out along it and come back.
+  withoutLoops(g) {
+    const CELL = 0.0006;                       // about 60 metres
+    const seen = new Map();
+    const out = [];
+    for (const p of g) {
+      const k = `${Math.round(p[0] / CELL)}:${Math.round(p[1] / CELL)}`;
+      const at = seen.get(k);
+      if (at !== undefined && out.length - at > 2) {
+        // Back where we were: drop everything since.
+        for (let i = at + 1; i < out.length; i++) {
+          const q = out[i];
+          const kk = `${Math.round(q[0] / CELL)}:${Math.round(q[1] / CELL)}`;
+          if (seen.get(kk) === i) seen.delete(kk);
+        }
+        out.length = at + 1;
+        continue;
+      }
+      if (at === undefined) seen.set(k, out.length);
+      out.push(p);
+    }
+    return out;
   }
 
   gap0(p, q) {
