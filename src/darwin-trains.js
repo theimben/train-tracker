@@ -14,6 +14,8 @@
 // The shape sent to the browser matches the Train Movements version exactly,
 // so the map itself does not care which feed is behind it.
 
+const fs = require('fs');
+const path = require('path');
 const { asArray, textOf, timeOfDay, ssdToEpoch, unwrap } = require('./darwin');
 const { categoryFromHeadcode } = require('./trust');
 
@@ -102,6 +104,7 @@ class DarwinStore {
       for (const d of asArray(uR.deactivated)) this.onDeactivated(d);
       // Names vary between renderings of the schema, so accept either case.
       for (const f of asArray(uR.formationLoading ?? uR.FormationLoading)) this.onLoading(f);
+      for (const f of asArray(uR.serviceLoading ?? uR.ServiceLoading)) this.onServiceLoading(f);
       for (const f of asArray(uR.scheduleFormations ?? uR.ScheduleFormations)) this.onFormation(f);
       for (const o of asArray(uR.trainOrder ?? uR.TrainOrder)) this.onTrainOrder(o);
     }
@@ -239,6 +242,20 @@ class DarwinStore {
       pct: Math.round(coaches.reduce((a, c) => a + c.pct, 0) / coaches.length),
       at: Date.now(),
     };
+    this.touch(rid);
+  }
+
+  // How full the whole train is, where an operator gives one figure rather
+  // than coach by coach. Coach figures, where we have them, win.
+  onServiceLoading(sl) {
+    const rid = sl && (sl.rid || sl.RID);
+    const t = rid && this.trains.get(rid);
+    if (!t) return;
+    const raw = sl.loadingPercentage ?? sl.LoadingPercentage ?? sl.loading;
+    const pct = Number(textOf(raw) ?? raw);
+    if (!Number.isFinite(pct)) return;
+    if (t.loading && t.loading.coaches && t.loading.coaches.length) return;
+    t.loading = { tpl: sl.tpl ? String(sl.tpl).trim() : '', coaches: [], pct: Math.round(pct), at: Date.now() };
     this.touch(rid);
   }
 
@@ -538,10 +555,63 @@ class DarwinStore {
     };
   }
 
+  // ---- surviving a restart ----
+  // Darwin sends each timetable once, so anything only held in memory is
+  // lost when the server restarts - which it does after every update - and
+  // every later message for those trains is then ignored. The store is
+  // written to disk every few minutes and on shutdown, and read back at start.
+  save(file) {
+    const out = [];
+    for (const t of this.trains.values()) {
+      out.push({
+        ...t,
+        locs: t.locs.map(({ place, ...l }) => l),   // places are looked up again on load
+        forecast: [...t.forecast],
+        _ser: undefined, _legM: undefined, dirty: undefined,
+      });
+    }
+    const tmp = `${file}.tmp`;
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(tmp, JSON.stringify({ savedAt: Date.now(), trains: out }));
+    fs.renameSync(tmp, file);
+    return out.length;
+  }
+
+  load(file) {
+    let doc;
+    try { doc = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return 0; }
+    let n = 0;
+    for (const t of doc.trains || []) {
+      if (!t || !t.rid || !Array.isArray(t.locs)) continue;
+      t.locs = t.locs.map(l => ({ ...l, place: this.loc(l.tpl) }));
+      t.forecast = new Map(t.forecast || []);
+      t.trail = t.trail || [];
+      t.dirty = true;
+      this.trains.set(t.rid, t);
+      this.changed.add(t.rid);
+      n++;
+    }
+    this.expire();
+    return n;
+  }
+
+  // When a train's timetable says it should be finished.
+  scheduledEnd(t) {
+    const last = t.locs && t.locs[t.locs.length - 1];
+    return last ? ssdToEpoch(t.ssd, last.sort) : 0;
+  }
+
+  // Darwin often sends a timetable hours before the train runs and then says
+  // nothing until near departure, so an hour of silence is not a reason to
+  // forget a train that has not run yet: it is kept until two hours after its
+  // scheduled finish. Once that has passed, an hour of silence means it has
+  // gone, as before.
   expire(now = Date.now()) {
     for (const [rid, t] of this.trains) {
       const age = now - t.lastSeen;
-      if (age > STALE_AFTER_MS || (t.terminated && age > TERMINATED_LINGER_MS)) {
+      const end = this.scheduledEnd(t);
+      const pending = end && now < end + 2 * 60 * 60 * 1000;
+      if ((!pending && age > STALE_AFTER_MS) || (t.terminated && age > TERMINATED_LINGER_MS)) {
         this.trains.delete(rid);
         this.changed.delete(rid);
         this.removed.add(rid);

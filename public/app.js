@@ -496,6 +496,12 @@
           Darwin carries them only for operators that supply them, and only
           once a train is close to or has left a station.</p>`;
       }
+      if (d.loading && !d.loading.coaches.length && Number.isFinite(d.loading.pct)) {
+        html += `<p class="d-sub">About ${d.loading.pct}% full</p>
+          <div class="bars"><div class="bar"><span>All</span>
+            <span class="track"><span class="fill ${d.loading.pct >= 80 ? 'full' : d.loading.pct >= 50 ? 'busy' : ''}"
+              style="width:${Math.min(100, d.loading.pct)}%"></span></span><span>${d.loading.pct}%</span></div></div>`;
+      }
       if (d.loading && d.loading.coaches.length) {
         html += `<p class="d-sub">About ${d.loading.pct}% full</p><div class="bars">` +
           d.loading.coaches.map(c => {

@@ -124,6 +124,21 @@ if (!DEMO && (process.env.TUBE || '').toLowerCase() !== 'off') {
 
 const storeList = () => Object.values(stores);
 
+// Darwin's timetables arrive once, so they are kept on disk across restarts.
+// data/ is the one folder the service is allowed to write to.
+const DARWIN_STATE = path.join(__dirname, 'data', 'state', 'darwin.json');
+if (stores.darwin && !process.argv.some(a => a.startsWith('--replay'))) {
+  const n = stores.darwin.load(DARWIN_STATE);
+  if (n) log.info(`Restored ${n.toLocaleString()} Darwin trains saved before the last restart`);
+  const saveDarwin = () => {
+    try { stores.darwin.save(DARWIN_STATE); } catch (e) { log.error('Could not save Darwin state:', e.message); }
+  };
+  setInterval(saveDarwin, 5 * 60 * 1000);
+  for (const sig of ['SIGTERM', 'SIGINT']) {
+    process.on(sig, () => { saveDarwin(); process.exit(0); });
+  }
+}
+
 // Both feeds describe the same passenger trains, so one of them has to give
 // way. Darwin wins where it has placed the train, because it carries the
 // forecast, the calling pattern and the formation; Train Movements fills in
