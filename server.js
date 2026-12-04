@@ -19,6 +19,7 @@ const { DarwinStore } = require('./src/darwin-trains');
 const trust = require('./src/trust');
 const darwin = require('./src/darwin');
 const { loadLocations, loadTocNames, loadDarwinTocNames } = require('./src/locations');
+const { Stats } = require('./src/stats');
 const { TrackNetwork } = require('./src/track');
 const { Lines } = require('./src/lines');
 const { TubeStore } = require('./src/tube');
@@ -137,6 +138,24 @@ if (stores.darwin && !process.argv.some(a => a.startsWith('--replay'))) {
   for (const sig of ['SIGTERM', 'SIGINT']) {
     process.on(sig, () => { saveDarwin(); process.exit(0); });
   }
+}
+
+// The stats page. Sampled every five minutes into data/state/stats.json;
+// tracked routes checked every minute, because Darwin lets go of a train a
+// few minutes after it terminates.
+const stats = new Stats({
+  file: path.join(__dirname, 'data', 'state', 'stats.json'),
+  stationsFile: path.join(__dirname, 'data', 'stations.json'),
+  tiplocs: loadLocations().tiploc,
+  log,
+});
+const statsTrains = () => [...lastSent.values()];
+setTimeout(() => stats.sample(statsTrains(), stores.darwin), 60 * 1000);
+setInterval(() => stats.sample(statsTrains(), stores.darwin), Stats.SAMPLE_MS);
+setInterval(() => stats.trackRoutes(stores.darwin), 60 * 1000);
+if (!DEMO && process.env.TUBE !== 'off') {
+  stats.pollTfl();
+  setInterval(() => stats.pollTfl(), Stats.SAMPLE_MS);
 }
 
 // Both feeds describe the same passenger trains, so one of them has to give
@@ -323,6 +342,34 @@ const server = http.createServer((req, res) => {
     const out = [...getLines().all()];
     if (stores.tube) out.push(...stores.tube.lineDefs());
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=3600' });
+    return res.end(JSON.stringify(out));
+  }
+  if (p === '/api/stats') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify(stats.api(statsTrains(), stores.darwin)));
+  }
+  if (p === '/api/stations') {
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=86400' });
+    return res.end(JSON.stringify(stats.stationNames()));
+  }
+  if (p === '/api/stats/routes' && req.method === 'POST') {
+    let body = '';
+    req.on('data', c => { body += c; if (body.length > 2000) req.destroy(); });
+    req.on('end', () => {
+      let out;
+      try {
+        const { from, to } = JSON.parse(body || '{}');
+        out = stats.addRoute(String(from || ''), String(to || ''));
+        if (out.ok) stats.trackRoutes(stores.darwin);
+      } catch { out = { error: 'Bad request' }; }
+      res.writeHead(out.ok ? 200 : 400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(out));
+    });
+    return;
+  }
+  if (p.startsWith('/api/stats/routes/') && req.method === 'DELETE') {
+    const out = stats.removeRoute(p.slice('/api/stats/routes/'.length));
+    res.writeHead(out.ok ? 200 : 404, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify(out));
   }
   if (p === '/api/status') {

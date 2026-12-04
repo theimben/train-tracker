@@ -1496,6 +1496,17 @@
     refreshAll();
   });
   $('toc').addEventListener('change', e => { filters.toc = e.target.value; refreshAll(); });
+  // For the stats page: find a train, zoom in on it and follow it.
+  window.trainTracker = {
+    focusTrain(id) {
+      const entry = trains.get(id);
+      if (!entry) return;
+      select(id);
+      map.setView(position(entry, now()), Math.max(map.getZoom(), 15));
+      follow(id);
+    },
+  };
+
   map.on('click', () => {
     if (performance.now() - layerClickAt < 100) return;   // a line or a train took it
     select(null);

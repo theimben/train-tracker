@@ -18,6 +18,9 @@
         <span id="mode" class="badge">Connecting…</span>
       </div>
       <p class="sub" id="summary">Waiting for data</p>
+      <button type="button" id="stats-open" class="stats-btn">
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 14V9M6 14V4M10 14V7M14 14V2" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+        Stats &amp; charts</button>
     </header>
 
     <section>
@@ -77,9 +80,24 @@
     </div>
   </div>
 
+  <div id="stats" hidden role="dialog" aria-modal="true" aria-labelledby="st-title">
+    <div class="st-frame">
+      <header class="st-head">
+        <div class="st-titles">
+          <h2 id="st-title">Network stats</h2>
+          <span id="st-updated"></span>
+        </div>
+        <nav class="st-tabs" role="tablist"></nav>
+        <button type="button" id="st-close" aria-label="Close stats">&times;</button>
+      </header>
+      <div id="st-content"></div>
+    </div>
+  </div>
+
   <script src="/leaflet/leaflet.js"></script>
   <script src="/maplibre/maplibre-gl.js"></script>
   <script src="/maplibre/leaflet-maplibre-gl.js"></script>
   <script src="/app.js"></script>
+  <script src="/stats.js"></script>
 </body>
 </html>

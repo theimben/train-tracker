@@ -598,6 +598,55 @@ class DarwinStore {
   }
 
   // When a train's timetable says it should be finished.
+  // Trains that call at one of `fromTpls` and later at one of `toTpls`, as
+  // the stats page's route tracker wants them: when each was due and when it
+  // actually went, in epoch ms. Public calls only, so a train running
+  // through without stopping does not count.
+  journeys(fromTpls, toTpls) {
+    const out = [];
+    for (const t of this.trains.values()) {
+      let a = -1, b = -1;
+      for (let i = 0; i < t.locs.length; i++) {
+        const l = t.locs[i];
+        if (a < 0 && fromTpls.has(l.tpl) && l.ptd != null) a = i;
+        else if (a >= 0 && toTpls.has(l.tpl) && l.pta != null) { b = i; break; }
+      }
+      if (a < 0 || b < 0) continue;
+      const line = this.timeline(t);
+      const A = line[a], B = line[b];
+      const at = secs => (secs == null ? null : ssdToEpoch(t.ssd, secs));
+      out.push({
+        rid: t.rid,
+        hc: t.hc,
+        toc: t.tocName || t.toc,
+        depSched: at(A.ptd),
+        depAct: at(A.actualDepart),
+        arrSched: at(B.pta),
+        arrAct: at(B.arr.at ?? B.pass.at),
+        arrEst: at(B.arr.et),
+        cancelled: !!(t.cancelled || A.cancelled || B.cancelled),
+        terminated: !!t.terminated,
+      });
+    }
+    return out;
+  }
+
+  // Today's timetable by operator: how many trains, how many cancelled
+  // outright, and how many with part of the journey cancelled.
+  cancellations(ssd) {
+    const by = new Map();
+    for (const t of this.trains.values()) {
+      if (t.ssd !== ssd || t.category !== 'passenger') continue;
+      const k = t.tocName || t.toc || 'Unknown';
+      const o = by.get(k) || { name: k, trains: 0, cancelled: 0, part: 0 };
+      o.trains++;
+      if (t.cancelled || t.locs.every(l => l.cancelled)) o.cancelled++;
+      else if (t.locs.some(l => l.cancelled)) o.part++;
+      by.set(k, o);
+    }
+    return [...by.values()];
+  }
+
   scheduledEnd(t) {
     const last = t.locs && t.locs[t.locs.length - 1];
     return last ? ssdToEpoch(t.ssd, last.sort) : 0;
