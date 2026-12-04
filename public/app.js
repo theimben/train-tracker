@@ -378,6 +378,7 @@
       clearTimeout(lineTimer);
       for (const b of $('lines').querySelectorAll('.lname.on')) b.classList.remove('on');
       for (const lid of lineObjs.keys()) styleLine(lid, null);
+      refreshAll();
     }
     if (!id || !trains.has(id)) {
       selectionLayer.clearLayers();
@@ -696,7 +697,8 @@
     if (!o) return;
     const style = selected === true ? { weight: 6, opacity: 1 }
       : selected === false ? { weight: 6, opacity: 1 }
-        : { weight: 3, opacity: 0.8 };
+        : selected === 'dim' ? { weight: 3, opacity: 0.2 }
+          : { weight: 3, opacity: 0.8 };
     for (const p of o.polys) p.setStyle(style);
   }
 
@@ -992,6 +994,9 @@
     return merged;
   }
   function onShownLines(entry) {
+    // Looking at one line: only its trains.
+    const focus = selectedLine && lineObjs.get(selectedLine);
+    if (focus) return onLine(focus, entry) >= 0;
     if (!lineObjs.size || !anyLinesShown()) return true;
     const own = tubeLineOf(entry.data);
     if (own) return shownLines.has(own);
@@ -1075,21 +1080,24 @@
     return undefined;   // an ordinary National Rail line: any train near it
   };
 
+  // Whether a train is on a line: its distance from it in km, or -1.
+  function onLine(o, entry) {
+    const own = tubeLineOf(entry.data);
+    if (isTubeLine(o) || own) return own === o.def.id ? 0 : -1;
+    const op = opForLine(o);
+    if (op !== undefined && !op.has(entry.data.toc)) return -1;
+    // Its real position now: a hidden marker is not moved.
+    const [lat, lon] = position(entry);
+    const d = distanceToLine(o, lat, lon);
+    return d <= NEAR_KM ? d : -1;
+  }
+
   function trainsOnLine(o) {
     const out = [];
-    const tube = isTubeLine(o);
-    const op = opForLine(o);
     for (const entry of trains.values()) {
       if (!visible(entry.data)) continue;
-      const own = tubeLineOf(entry.data);
-      if (tube || own) {
-        if (own === o.def.id) out.push({ t: entry.data, d: 0 });
-        continue;
-      }
-      if (op !== undefined && !op.has(entry.data.toc)) continue;
-      const p = entry.marker.getLatLng();
-      const d = distanceToLine(o, p.lat, p.lng);
-      if (d <= NEAR_KM) out.push({ t: entry.data, d });
+      const d = onLine(o, entry);
+      if (d >= 0) out.push({ t: entry.data, d });
     }
     // Worst delay first: that is what someone looking at a line wants to see.
     out.sort((a, b) => (b.t.var - a.t.var) || a.t.hc.localeCompare(b.t.hc));
@@ -1121,7 +1129,10 @@
     if (selectedId) select(null);
     selectedLine = id;
     for (const b of $('lines').querySelectorAll('.lname')) b.classList.toggle('on', b.dataset.line === id);
-    for (const lid of lineObjs.keys()) styleLine(lid, lid === id ? true : null);
+    // The line being looked at stands out; the rest fade, and only its
+    // trains are shown until the panel closes.
+    for (const lid of lineObjs.keys()) styleLine(lid, lid === id ? true : id ? 'dim' : null);
+    refreshAll();
     clearTimeout(lineTimer);
     clearTimeout(lineInfoTimer);
     lineSig = null;
@@ -1371,7 +1382,7 @@
           `${esc(d.name)}${d.between ? `<br><span class="tip-sub">${esc(d.between)}</span>` : ''}`,
           { sticky: true, className: 'line-tip', direction: 'top', offset: [0, -4] });
         hit.on('mouseover', () => { if (selectedLine !== d.id) styleLine(d.id, false); });
-        hit.on('mouseout', () => { if (selectedLine !== d.id) styleLine(d.id, null); });
+        hit.on('mouseout', () => { if (selectedLine !== d.id) styleLine(d.id, selectedLine ? 'dim' : null); });
         hit.on('click', () => { layerClickAt = performance.now(); selectLine(d.id); });
         polys.push(poly);
         hits.push(hit);
