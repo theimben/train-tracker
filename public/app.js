@@ -29,7 +29,7 @@
   const railLayer = L.tileLayer('https://{s}.tiles.openrailwaymap.org/standard/{z}/{x}/{y}.png', {
     maxZoom: 19, subdomains: 'abc', opacity: 0.75,
     attribution: 'Railway overlay &copy; <a href="https://www.openrailwaymap.org/">OpenRailwayMap</a> (CC-BY-SA)',
-  }).addTo(map);
+  });   // added only if switched on, below - so it never flashes up first
 
   // Route lines for the selected train get their own pane underneath the trains.
   map.createPane('selection').style.zIndex = 390;
@@ -1180,7 +1180,10 @@
   });
 
   // ---------- how busy the background is ----------
-  const MAP_KEY = 'traintracker.basemap', RAIL_KEY = 'traintracker.railmap';
+  // The railway overlay draws every railway in the country - sidings, yards,
+// lines nobody has ticked - so it is off unless asked for: the lines on the
+// map should be the ones ticked in the list. v2 so the new default applies.
+  const MAP_KEY = 'traintracker.basemap', RAIL_KEY = 'traintracker.railmap.v2';
   function applyBasemap(mode) {
     if (mode === 'none') {
       if (map.hasLayer(baseLayer)) map.removeLayer(baseLayer);
@@ -1195,10 +1198,10 @@
     if (on && !map.hasLayer(railLayer)) railLayer.addTo(map);
     if (!on && map.hasLayer(railLayer)) map.removeLayer(railLayer);
   }
-  let basemap = 'muted', railOn = true;
+  let basemap = 'muted', railOn = false;
   try {
     basemap = localStorage.getItem(MAP_KEY) || 'muted';
-    railOn = localStorage.getItem(RAIL_KEY) !== 'off';
+    railOn = localStorage.getItem(RAIL_KEY) === 'on';
   } catch { /* fine */ }
   $('basemap').value = basemap;
   $('railmap').checked = railOn;
