@@ -184,7 +184,7 @@
   }
 
   function applyVisibility(entry) {
-    const show = visible(entry.data);
+    const show = visible(entry.data) && onShownLines(entry);
     const shown = trainLayer.hasLayer(entry.marker);
     if (show && !shown) trainLayer.addLayer(entry.marker);
     if (!show && shown) trainLayer.removeLayer(entry.marker);
@@ -608,6 +608,7 @@
   function setLine(id, on) {
     const o = lineObjs.get(id);
     if (!o) return;
+    shownIndex = null;
     if (on) { showLine(o); shownLines.add(id); }
     else {
       for (const p of o.polys) lineLayer.removeLayer(p);
@@ -686,6 +687,7 @@
     }
     rememberLines();
     applyLineFilter();
+    linesChanged();
   }
 
   // All / None act on whatever the search box leaves matching, folded or not.
@@ -700,7 +702,11 @@
   // single segment, and a train halfway along one would otherwise look far
   // from the line.
   const CELL = 0.05;            // degrees of latitude, about 5.5 km
-  const NEAR_KM = 2.5;          // how close counts as "on this line"
+  // How close a National Rail train must be to count as on a line. Trains
+  // follow the same track geometry the lines are drawn from, so this only has
+  // to allow for legs drawn straight between stations; much wider and, in
+  // London, every neighbouring line's trains get counted too.
+  const NEAR_KM = 1.0;
   const cellKey = (la, lo) => `${Math.round(la / CELL)}:${Math.round(lo / CELL)}`;
 
   function lineIndex(o) {
@@ -712,21 +718,84 @@
       if (!a) m.set(k, a = []);
       a.push(p);
     };
-    const path = o.def.path;
-    for (let i = 0; i < path.length; i++) {
-      add(path[i]);
-      if (i + 1 >= path.length) continue;
-      const [la1, lo1] = path[i], [la2, lo2] = path[i + 1];
-      const km = Math.hypot((la2 - la1) * 111.32,
-        (lo2 - lo1) * 111.32 * Math.cos(la1 * Math.PI / 180));
-      const steps = Math.floor(km);
-      for (let k = 1; k <= steps; k++) {
-        const t = k / (steps + 1);
-        add([la1 + (la2 - la1) * t, lo1 + (lo2 - lo1) * t]);
+    // Every stretch of the line: tube lines and branching routes come as
+    // several separate paths, not one.
+    const parts = o.def.paths && o.def.paths.length ? o.def.paths : [o.def.path];
+    for (const path of parts) {
+      if (!path) continue;
+      for (let i = 0; i < path.length; i++) {
+        add(path[i]);
+        if (i + 1 >= path.length) continue;
+        const [la1, lo1] = path[i], [la2, lo2] = path[i + 1];
+        const km = Math.hypot((la2 - la1) * 111.32,
+          (lo2 - lo1) * 111.32 * Math.cos(la1 * Math.PI / 180));
+        const steps = Math.floor(km);
+        for (let k = 1; k <= steps; k++) {
+          const t = k / (steps + 1);
+          add([la1 + (la2 - la1) * t, lo1 + (lo2 - lo1) * t]);
+        }
       }
     }
     o.index = m;
     return m;
+  }
+
+  // ---- only trains on the ticked lines ----
+  // With any line ticked, a train is drawn only if it is near one of them;
+  // with none ticked every train shows, or the map would open empty. The
+  // ticked lines are merged into one grid so each train is a handful of
+  // lookups however many lines are on.
+  let shownIndex = null;
+  function anyLinesShown() {
+    for (const id of shownLines) if (lineObjs.has(id)) return true;
+    return false;
+  }
+  function shownLinesIndex() {
+    if (shownIndex) return shownIndex;
+    const merged = new Map();
+    for (const id of shownLines) {
+      const o = lineObjs.get(id);
+      if (!o || isTubeLine(o)) continue;   // tube lines match by name, below
+      for (const [k, pts] of lineIndex(o)) {
+        let a = merged.get(k);
+        if (!a) merged.set(k, a = []);
+        for (const p of pts) a.push(p);
+      }
+    }
+    shownIndex = merged;
+    return merged;
+  }
+  function onShownLines(entry) {
+    if (!lineObjs.size || !anyLinesShown()) return true;
+    const own = tubeLineOf(entry.data);
+    if (own) return shownLines.has(own);
+    // Its real position now: a hidden marker is not moved, so its own
+    // latlng would be out of date.
+    const [lat, lon] = position(entry);
+    const m = shownLinesIndex();
+    const ca = Math.round(lat / CELL), cb = Math.round(lon / CELL);
+    const kx = 111.32 * Math.cos(lat * Math.PI / 180), lim = NEAR_KM * NEAR_KM;
+    for (let a = ca - 1; a <= ca + 1; a++) {
+      for (let b = cb - 1; b <= cb + 1; b++) {
+        const arr = m.get(`${a}:${b}`);
+        if (!arr) continue;
+        for (const p of arr) {
+          const dy = (p[0] - lat) * 111.32, dx = (p[1] - lon) * kx;
+          if (dx * dx + dy * dy <= lim) return true;
+        }
+      }
+    }
+    return false;
+  }
+  // Trains move on and off lines, so check again every few seconds.
+  setInterval(() => { if (lineObjs.size && anyLinesShown()) refreshAll(); }, 4000);
+
+  // Called whenever the ticked set changes.
+  function linesChanged() {
+    shownIndex = null;
+    const note = $('lines-note');
+    if (note) note.hidden = !anyLinesShown();
+    refreshAll();
   }
 
   function distanceToLine(o, lat, lon) {
@@ -748,10 +817,23 @@
     return best;
   }
 
+  // TfL says which line each Underground train is on, so those match
+  // exactly; proximity would pull in every other line sharing the area.
+  // Underground lines only ever claim their own trains, and Underground
+  // trains are never claimed by a National Rail line.
+  const isTubeLine = o => o.def.group === 'London Underground';
+  const tubeLineOf = t => (t.src === 'tube' ? `tfl-${t.toc}` : null);
+
   function trainsOnLine(o) {
     const out = [];
+    const tube = isTubeLine(o);
     for (const entry of trains.values()) {
       if (!visible(entry.data)) continue;
+      const own = tubeLineOf(entry.data);
+      if (tube || own) {
+        if (own === o.def.id) out.push({ t: entry.data, d: 0 });
+        continue;
+      }
       const p = entry.marker.getLatLng();
       const d = distanceToLine(o, p.lat, p.lng);
       if (d <= NEAR_KM) out.push({ t: entry.data, d });
@@ -975,10 +1057,12 @@
       setLine(cb.value, cb.checked);
       rememberLines();
       applyLineFilter();
+      linesChanged();
     });
     $('lines-all').onclick = () => setAllLines(true);
     $('lines-none').onclick = () => setAllLines(false);
     applyLineFilter();
+    linesChanged();
   }
   loadLines();
 
