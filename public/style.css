@@ -285,3 +285,6 @@ footer .credit { font-size: 11px; opacity: 0.85; }
 .status.bad { border-left-color: var(--late3); }
 .status p { margin: 4px 0 0; font-size: 12px; color: var(--muted); line-height: 1.4; }
 .about { font-size: 13px; line-height: 1.5; }
+
+/* One line each, so changing numbers never push the line list about. */
+#summary, #lines-note { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

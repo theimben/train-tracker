@@ -249,13 +249,19 @@
   });
 
   // ---------- panel ----------
-  function updateCounts(summary) {
+  // The server's summary arrives with each update, but the count is redrawn
+  // far more often (every tick of a line box), so keep the last one rather
+  // than dropping the extra text in between and making the header jump.
+  function updateCounts() {
+    const summary = lastSummary;
     let shown = 0;
     for (const e of trains.values()) if (trainLayer.hasLayer(e.marker)) shown++;
     const total = trains.size;
-    const extra = summary && summary.running > summary.onMap
-      ? ` · ${summary.running - summary.onMap} not placeable yet` : '';
-    $('summary').textContent = `${shown.toLocaleString()} of ${total.toLocaleString()} trains shown${extra}`;
+    const el = $('summary');
+    el.textContent = `${shown.toLocaleString()} of ${total.toLocaleString()} trains shown`;
+    el.title = summary && summary.running > summary.onMap
+      ? `${(summary.running - summary.onMap).toLocaleString()} more are running but can't be placed `
+        + 'on the map yet (no position reported so far)' : '';
   }
 
   function updateTocOptions() {
@@ -829,8 +835,11 @@
   // Called whenever the ticked set changes.
   function linesChanged() {
     shownIndex = null;
+    // Always one line of text, so ticking boxes never moves the list.
     const note = $('lines-note');
-    if (note) note.hidden = !anyLinesShown();
+    if (note) note.textContent = anyLinesShown()
+      ? 'Showing only trains on the ticked lines.'
+      : 'No lines ticked, so every train is shown.';
     refreshAll();
   }
 
