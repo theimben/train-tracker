@@ -15,21 +15,22 @@ const fs = require('fs');
 const path = require('path');
 
 const FILE = path.join(__dirname, '..', 'data', 'tube.json');
-// Underground only. The endpoint takes a single mode, not a list.
+// The Underground and the DLR. The endpoint takes a single mode, not a list.
 //
-// DLR is left out because it publishes no vehicle id, so its predictions
-// cannot be grouped into individual trains. The Elizabeth line and the
-// Overground are left out for the opposite reason: they are National Rail
-// services, so Darwin already carries them with real delay figures, calling
-// patterns and platforms, which is better than anything inferred from
-// arrival predictions. All of them still appear as lines on the map.
-const MODES = ['tube'];
+// The DLR publishes no vehicle id, so its trains are worked out from the
+// pattern of predictions instead (see inferDlr). The Elizabeth line and the
+// Overground are left out: they are National Rail services, so Darwin
+// already carries them with real delay figures, calling patterns and
+// platforms. All of them still appear as lines on the map.
+const MODES = ['tube', 'dlr'];
+const seqUrl = dir => `https://api.tfl.gov.uk/Line/dlr/Route/Sequence/${dir}`;
 const url = mode => `https://api.tfl.gov.uk/Mode/${mode}/Arrivals?count=-1`;
 const STALE_AFTER_MS = 10 * 60 * 1000;   // predictions stop: assume it has gone
 const TRAIL_LENGTH = 8;
 
 // "Oxford Circus Underground Station" and "Oxford Circus" are the same place.
 const norm = s => String(s || '')
+  .replace(/\s*\(for [^)]*\)/gi, '')
   .replace(/\s*\((?:H&C|Circle|District|Bakerloo|Central|Northern|Jubilee)[^)]*\)/gi, '')
   .replace(/\s+(?:Underground|DLR|Rail|Overground|Elizabeth line)\s+Station$/i, '')
   .replace(/\s+Station$/i, '')
@@ -224,8 +225,13 @@ class TubeStore {
       try {
         const r = await fetch(url(mode), { signal: AbortSignal.timeout(20000) });
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        const rows = await r.json();
-        if (Array.isArray(rows)) all.push(...rows);
+        let rows = await r.json();
+        if (!Array.isArray(rows)) continue;
+        if (mode === 'dlr') {
+          if (!this.dlrRoutes) await this.loadDlrRoutes(log);
+          rows = this.dlrRoutes ? this.inferDlr(rows) : [];
+        }
+        all.push(...rows);
       } catch (e) {
         failed++;
         this.stats.failures++;
@@ -237,7 +243,115 @@ class TubeStore {
     if (failed === MODES.length || !all.length) return;
     this.stats.polls++;
     this.stats.predictions = all.length;
-    this.ingest(all);
+    const at = Date.now();
+    this.ingest(all, at);
+    // DLR trains are inferred afresh each poll, so one that was not found
+    // this time is gone, not merely quiet.
+    if (all.some(r => r.lineId === 'dlr')) {
+      for (const [k, t] of this.trains) if (t.line === 'dlr' && t.lastSeen < at) this.trains.delete(k);
+    }
+  }
+
+  // The DLR's routes in running order, both ways, so predictions can be
+  // laid out along them. Fetched once; tried again next poll if it fails.
+  async loadDlrRoutes(log = console) {
+    try {
+      const routes = [], names = {};
+      for (const dir of ['outbound', 'inbound']) {
+        const r = await fetch(seqUrl(dir), { signal: AbortSignal.timeout(20000) });
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const doc = await r.json();
+        for (const s of doc.stations || []) names[s.id] = s.name;
+        for (const o of doc.orderedLineRoutes || []) {
+          if (o.naptanIds && o.naptanIds.length > 1) routes.push(o.naptanIds);
+        }
+      }
+      if (!routes.length) throw new Error('no routes');
+      this.dlrRoutes = routes;
+      this.dlrNames = names;
+    } catch (e) {
+      log.error(`TfL DLR routes: ${e.message}`);
+    }
+  }
+
+  // The DLR gives, for each station, when the next trains will arrive and
+  // where they are going, but never which train is which. Walking a route
+  // towards one destination, the first train due at each station is either
+  // the one that was first due at the station before (it gets here later),
+  // or a different train already past that station (it gets here sooner).
+  // Each of the second kind is a train between the two stations. Trains are
+  // then matched to the ones found last poll by destination and position,
+  // so each keeps its name and its trail as it moves along.
+  inferDlr(rows, now = Date.now()) {
+    const groups = new Map();       // destination -> naptan -> first prediction
+    for (const r of rows) {
+      const secs = (Date.parse(r.expectedArrival) - now) / 1000;
+      if (!Number.isFinite(secs) || secs < -30 || secs > 3600) continue;
+      const dest = r.destinationNaptanId;
+      if (!dest || dest === r.naptanId) continue;      // arriving to terminate here
+      if (!groups.has(dest)) groups.set(dest, new Map());
+      const g = groups.get(dest);
+      const cur = g.get(r.naptanId);
+      if (!cur || secs < cur.secs) g.set(r.naptanId, { r, secs: Math.max(0, secs) });
+    }
+
+    const found = [];
+    for (const [dest, g] of groups) {
+      // The route that best explains these stations: the one passing most
+      // of them before it reaches the destination.
+      let order = null, score = 0;
+      for (const ids of this.dlrRoutes) {
+        const end = ids.indexOf(dest);
+        if (end < 1) continue;
+        const part = ids.slice(0, end);
+        const n = part.filter(id => g.has(id)).length;
+        if (n > score) { score = n; order = part; }
+      }
+      if (!order) continue;
+      let prevSecs = null;
+      for (let k = 0; k < order.length; k++) {
+        const hit = g.get(order[k]);
+        if (!hit) continue;
+        if (prevSecs === null || hit.secs < prevSecs + 20) {
+          found.push({ dest, idx: k, r: hit.r, secs: hit.secs,
+            from: k > 0 ? this.dlrNames[order[k - 1]] : null });
+        }
+        prevSecs = hit.secs;
+      }
+    }
+
+    // Keep names from last time: same destination, same place or a station
+    // or two further on.
+    const prev = this.dlrPrev || [];
+    const used = new Set();
+    this.dlrSeq = this.dlrSeq || 0;
+    const out = [];
+    found.sort((a, b) => b.idx - a.idx);    // trains furthest along claim first
+    for (const f of found) {
+      let best = null;
+      for (const p of prev) {
+        if (used.has(p.id) || p.dest !== f.dest) continue;
+        const step = f.idx - p.idx;
+        if (step < 0 || step > 2) continue;
+        if (!best || step < f.idx - best.idx) best = p;
+      }
+      const id = best ? best.id : `DLR${++this.dlrSeq}`;
+      used.add(id);
+      f.id = id;
+      const atStation = f.secs < 20 || !f.from;
+      out.push({
+        lineId: 'dlr',
+        vehicleId: id,
+        stationName: f.r.stationName,
+        destinationName: f.r.destinationName,
+        platformName: f.r.platformName,
+        expectedArrival: new Date(now + f.secs * 1000).toISOString(),
+        currentLocation: atStation ? 'At Platform' : `Between ${f.from} and ${f.r.stationName}`,
+        towards: '',
+      });
+    }
+    this.dlrPrev = found.map(f => ({ id: f.id, dest: f.dest, idx: f.idx }));
+    return out;
   }
 
   ingest(rows, now = Date.now()) {
