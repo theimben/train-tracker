@@ -61,20 +61,26 @@ function toSegment(p, a, b) {
 const pause = ms => new Promise(r => setTimeout(r, ms));
 
 async function overpass(query) {
-  for (let attempt = 1; attempt <= 5; attempt++) {
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    if (attempt > 1) process.stdout.write(`      retry ${attempt} of 3... `);
     try {
       const r = await fetch(OVERPASS, {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded',
           'User-Agent': 'UK-Train-Tracker/1.0 (personal project; route check)' },
         body: 'data=' + encodeURIComponent(query),
-        signal: AbortSignal.timeout(120000),
+        signal: AbortSignal.timeout(60000),
       });
-      if (r.status === 429 || r.status === 504) { await pause(15000 * attempt); continue; }
+      if (r.status === 429 || r.status === 504) {
+        console.log(`      Overpass busy (HTTP ${r.status}), waiting`);
+        await pause(15000 * attempt);
+        continue;
+      }
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return await r.json();
     } catch (e) {
-      if (attempt === 5) throw e;
+      console.log(`      Overpass did not answer: ${e.cause ? e.cause.code || e.cause.message : e.message}`);
+      if (attempt === 3) throw e;
       await pause(5000 * attempt);
     }
   }
@@ -82,6 +88,7 @@ async function overpass(query) {
 }
 
 (async () => {
+  console.log('Building our lines from the track data (a few seconds)...');
   const L = loadLocations().tiploc;
   const lines = new Lines(new TrackNetwork(), L).all().map(l => ({ ...l, paths: [l.path] }));
   try {
@@ -104,6 +111,7 @@ async function overpass(query) {
   for (const line of lines) {
     if (wanted && !wanted.has(line.id)) continue;
     n++;
+    console.log(`${String(n).padStart(3)} checking ${line.name}...`);
     const samples = line.paths.filter(p => p && p.length > 1).flatMap(sample);
     if (!samples.length) continue;
     // Buffer the query along our line, thinned to one point every ~2 km so
