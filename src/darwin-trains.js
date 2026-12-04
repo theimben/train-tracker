@@ -25,6 +25,19 @@ const TERMINATED_LINGER_MS = 3 * 60 * 1000;
 const TRAIL_LENGTH = 12;
 const ASSUMED_KPH = 90;  // only used when Darwin has not forecast the next arrival
 
+// The first of these that holds a number, as a number; null if none does.
+// An empty string is not zero.
+function numberIn(...vs) {
+  for (const v of vs) {
+    if (v == null) continue;
+    const t = typeof v === 'number' ? String(v) : textOf(v);
+    if (t === '') continue;
+    const n = Number(t);
+    if (Number.isFinite(n)) return n;
+  }
+  return null;
+}
+
 function metres(a, b) {
   const R = 6371000, toR = Math.PI / 180;
   const dLat = (b[0] - a[0]) * toR, dLon = (b[1] - a[1]) * toR;
@@ -232,8 +245,10 @@ class DarwinStore {
     for (const c of asArray(fl.Loading ?? fl.loading)) {
       if (!c) continue;
       const num = textOf(c.coachNumber) || String(c.coachNumber ?? '').trim();
-      const pct = Number(textOf(c.loadingValue) ?? c.loadingValue);
-      if (Number.isFinite(pct)) coaches.push({ num, pct });
+      // In this JSON rendering an element's text is under the '' key:
+      // <loading coachNumber="1">23</loading> is {"coachNumber":"1","":"23"}.
+      const pct = numberIn(c, c.loadingValue, c.value);
+      if (pct != null) coaches.push({ num, pct });
     }
     if (!coaches.length) return;
     t.loading = {
@@ -251,9 +266,12 @@ class DarwinStore {
     const rid = sl && (sl.rid || sl.RID);
     const t = rid && this.trains.get(rid);
     if (!t) return;
-    const raw = sl.loadingPercentage ?? sl.LoadingPercentage ?? sl.loading;
-    const pct = Number(textOf(raw) ?? raw);
-    if (!Number.isFinite(pct)) return;
+    // Can be given twice, as the typical figure and the expected one for
+    // this run; the expected one wins.
+    const all = asArray(sl.loadingPercentage ?? sl.LoadingPercentage ?? sl.loading);
+    const pick = all.find(x => x && /expected/i.test(x.type || x.Type || '')) || all[0];
+    const pct = numberIn(pick);
+    if (pct == null) return;
     if (t.loading && t.loading.coaches && t.loading.coaches.length) return;
     t.loading = { tpl: sl.tpl ? String(sl.tpl).trim() : '', coaches: [], pct: Math.round(pct), at: Date.now() };
     this.touch(rid);
@@ -429,6 +447,8 @@ class DarwinStore {
       last: lastIdx >= 0 ? toEpoch(line[lastIdx].best) : null,
       term: terminated,
       trail: t.trail,
+      // How full, 0-100, where the operator publishes it.
+      load: t.loading && Number.isFinite(t.loading.pct) ? t.loading.pct : null,
     };
   }
 
@@ -588,6 +608,9 @@ class DarwinStore {
       t.locs = t.locs.map(l => ({ ...l, place: this.loc(l.tpl) }));
       t.forecast = new Map(t.forecast || []);
       t.trail = t.trail || [];
+      // Saved before coach figures were read correctly: every coach at 0%.
+      if (t.loading && t.loading.coaches && t.loading.coaches.length
+        && t.loading.coaches.every(c => c.pct === 0)) t.loading = null;
       t.dirty = true;
       this.trains.set(t.rid, t);
       this.changed.add(t.rid);
@@ -703,7 +726,9 @@ class DarwinStore {
       if (s && s.ev !== 'NOT STARTED') placed++;
       else notStarted++;
     }
-    return { placed, notStarted, noKnownPlace, withSomeUnknownStops: someUnknown };
+    let withLoading = 0;
+    for (const t of this.trains.values()) if (t.loading) withLoading++;
+    return { placed, notStarted, noKnownPlace, withSomeUnknownStops: someUnknown, withLoading };
   }
 
   topUnknown(n = 40) {

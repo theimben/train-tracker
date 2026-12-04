@@ -475,3 +475,8 @@ footer .credit { font-size: 11px; opacity: 0.85; }
   .st-grid { grid-template-columns: 1fr; }
   .st-strip { grid-template-columns: 96px 1fr 52px; }
 }
+/* How busy: a dot in the level's colour, words in ink. */
+.pill.busy { background: #eef2f7; color: var(--ink); display: inline-flex; align-items: center; gap: 6px; }
+.pill.busy::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--c); }
+#colourby { margin-bottom: 8px; }
+.legend[hidden], .note[hidden] { display: none; }

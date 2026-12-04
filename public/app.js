@@ -63,7 +63,24 @@
   const now = () => Date.now() + clockOffset;
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+  // How full a train is, where the operator publishes it. One blue, light
+  // to dark; grey where there is no figure.
+  const BUSY = [
+    { max: 29, name: 'Plenty of seats', c: '#9dc8f7' },
+    { max: 59, name: 'Some seats free', c: '#519ced' },
+    { max: 84, name: 'Busy', c: '#2370cd' },
+    { max: Infinity, name: 'Very busy', c: '#0e3d7e' },
+  ];
+  const NO_LOAD = '#c3cad3';
+  const busyLevel = pct => (Number.isFinite(pct) ? BUSY.find(b => pct <= b.max) : null);
+  let colourBy = 'punctuality';
+  try { if (localStorage.getItem('traintracker.colourby') === 'busy') colourBy = 'busy'; } catch { /* fine */ }
+
   function colourFor(t) {
+    if (colourBy === 'busy') {
+      const b = busyLevel(t.load);
+      return b ? b.c : NO_LOAD;
+    }
     // The Underground has no delay figures, so those trains carry their
     // line's own colour rather than a punctuality one.
     if (t.colour) return t.colour;
@@ -72,6 +89,14 @@
     if (t.var <= 5) return COLORS.late1;
     if (t.var <= 15) return COLORS.late2;
     return COLORS.late3;
+  }
+
+  function punctualityColour(t) {
+    const keep = colourBy;
+    colourBy = 'punctuality';
+    const c = colourFor(t);
+    colourBy = keep;
+    return c;
   }
 
   function statusText(t) {
@@ -481,8 +506,9 @@
       </div>
       <div class="d-toc">${esc(t.tocName || (t.toc ? `Operator ${t.toc}` : 'Unknown operator'))}</div>
       <div class="d-pills">
-        <span class="pill" style="--c:${colourFor(t)}">${esc(statusText(t))}</span>
+        <span class="pill" style="--c:${punctualityColour(t)}">${esc(statusText(t))}</span>
         <span class="pill ghost">${esc(catName)}</span>
+        ${busyLevel(t.load) ? `<span class="pill busy" style="--c:${busyLevel(t.load).c}">${esc(busyLevel(t.load).name)} · ${t.load}% full</span>` : ''}
         ${d && d.cancelled ? '<span class="pill" style="--c:var(--late3)">Cancelled</span>' : ''}
       </div>`;
 
@@ -1472,6 +1498,27 @@
   $('railmap').checked = railOn;
   applyBasemap(basemap);
   applyRail(railOn);
+  // Colour trains by punctuality or by how busy they are.
+  function applyColourBy() {
+    $('colourby').value = colourBy;
+    $('legend-punctuality').hidden = colourBy !== 'punctuality';
+    $('legend-busy').hidden = colourBy !== 'busy';
+    $('busy-note').hidden = colourBy !== 'busy';
+    for (const e of trains.values()) e.marker.setStyle({ fillColor: colourFor(e.data) });
+    let known = 0;
+    for (const e of trains.values()) if (Number.isFinite(e.data.load)) known++;
+    $('busy-count').textContent = `${known.toLocaleString()} of ${trains.size.toLocaleString()} trains have a figure right now.`;
+  }
+  $('legend-busy').innerHTML = BUSY.map(b => `<li><i style="--c:${b.c}"></i>${b.name}</li>`).join('')
+    + `<li><i style="--c:${NO_LOAD}"></i>No figure published</li>`;
+  $('colourby').addEventListener('change', e => {
+    colourBy = e.target.value;
+    try { localStorage.setItem('traintracker.colourby', colourBy); } catch { /* fine */ }
+    applyColourBy();
+  });
+  applyColourBy();
+  setInterval(() => { if (colourBy === 'busy' && keyOpen) applyColourBy(); }, 10000);
+
   $('basemap').addEventListener('change', e => {
     applyBasemap(e.target.value);
     try { localStorage.setItem(MAP_KEY, e.target.value); } catch { /* fine */ }

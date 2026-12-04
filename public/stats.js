@@ -218,7 +218,7 @@
         const rad = last ? Math.min(4, w / 2) : 0;
         const yy = cy - barH / 2;
         const d = `M${x0},${yy}h${w - rad}${rad ? `a${rad},${rad} 0 0 1 ${rad},${rad}v${barH - 2 * rad}a${rad},${rad} 0 0 1 -${rad},${rad}` : `v${barH}`}h-${w - rad}Z`;
-        g.append(svg('path', { d, fill: colors[k] }));
+        g.append(svg('path', { d, fill: (k === 0 && r.color) || colors[k] }));
         x0 += w + 2;
       });
       // Bigger than the bar, so it is easy to land on.
@@ -428,6 +428,21 @@
       }
     }
     grid.appendChild(card('Most delayed right now', 'Click one to find it on the map', list, null, 'wide'));
+
+    // How full: one blue, light to dark, by level.
+    const BUSY = [[29, 'Plenty of seats', '#9dc8f7'], [59, 'Some seats free', '#519ced'], [84, 'Busy', '#2370cd'], [Infinity, 'Very busy', '#0e3d7e']];
+    const lvl = p => BUSY.find(b => p <= b[0]);
+    const busy = n.busiest || [];
+    grid.appendChild(card('Busiest trains right now', busy.length
+      ? `How full, from the ${num(n.withLoad)} trains whose operators publish it · click one to find it`
+      : 'Only some operators publish how full their trains are',
+      busy.length ? host => barChart(host, {
+        rows: busy.map(b => ({ id: b.id, label: `${b.hc} · ${b.toc || ''}`, value: b.load, parts: [b.load], color: lvl(b.load)[2],
+          tip: `<b>${b.load}% full</b> · ${esc(lvl(b.load)[1])}<br><span>${esc(b.hc)} ${esc(b.toc || '')} · ${esc(b.at)}</span>` })),
+        max: 100, fmt: v => `${v}%`, colors: [C.blue],
+        onClick: r => { close(); window.trainTracker && window.trainTracker.focusTrain(r.id); },
+      }) : empty('No train on the map has a loading figure at the moment. Darwin carries them only for the operators that send them, and usually only once a train is close to or has left a station.'),
+      busy.length ? { head: ['Train', 'Operator', 'Full', 'Where'], rows: busy.map(b => [b.hc, b.toc || '', `${b.load}%`, b.at]) } : null, 'wide'));
   }
 
   function renderOperators(el) {

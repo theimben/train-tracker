@@ -83,6 +83,7 @@ class Stats {
       if (t.var >= 5) worst.push(t);
     }
     worst.sort((a, b) => b.var - a.var);
+    const loaded = trains.filter(t => Number.isFinite(t.load)).sort((a, b) => b.load - a.load);
     const day = londonDate();
     const cancels = darwin && darwin.cancellations ? darwin.cancellations(day) : [];
     const cTotal = cancels.reduce((n, c) => n + c.trains, 0);
@@ -108,6 +109,11 @@ class Stats {
       worst: worst.slice(0, 12).map(t => ({
         id: t.id, hc: t.hc, toc: t.tocName || t.toc, var: t.var,
         origin: t.origin || null, at: t.to ? `${t.from.n} – ${t.to.n}` : t.from.n,
+      })),
+      withLoad: loaded.length,
+      busiest: loaded.slice(0, 12).map(t => ({
+        id: t.id, hc: t.hc, toc: t.tocName || t.toc, load: t.load,
+        at: t.to ? `${t.from.n} – ${t.to.n}` : t.from.n,
       })),
       cancellations: {
         day, trains: cTotal, cancelled: cOff, part: cPart,

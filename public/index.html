@@ -59,8 +59,14 @@
   <div id="key" class="collapsed">
     <button type="button" id="key-toggle" aria-expanded="false">Key &amp; map options</button>
     <div class="key-body">
-      <h2>Punctuality</h2>
-      <ul class="legend">
+      <h2>Colour trains by</h2>
+      <select id="colourby">
+        <option value="punctuality">Punctuality</option>
+        <option value="busy">How busy they are</option>
+      </select>
+      <ul class="legend" id="legend-busy" hidden></ul>
+      <p class="note" id="busy-note" hidden>Only some operators publish how full their trains are, and only for some services. <span id="busy-count"></span></p>
+      <ul class="legend" id="legend-punctuality">
         <li><i style="--c: var(--ontime)"></i>On time or early</li>
         <li><i style="--c: var(--late1)"></i>1–5 min late</li>
         <li><i style="--c: var(--late2)"></i>6–15 min late</li>
