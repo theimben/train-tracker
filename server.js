@@ -344,6 +344,12 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=3600' });
     return res.end(JSON.stringify(out));
   }
+  // Everything on the map now, over plain HTTP: the same as the websocket's
+  // first message, for checking the live site from outside a browser.
+  if (p === '/api/snapshot') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ ...hello(), trains: [...lastSent.values()], summary: mergedSummary() }));
+  }
   if (p === '/api/stats') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify(stats.api(statsTrains(), stores.darwin)));
