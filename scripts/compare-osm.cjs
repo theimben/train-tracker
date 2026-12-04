@@ -114,11 +114,14 @@ async function overpass(query) {
     console.log(`${String(n).padStart(3)} checking ${line.name}...`);
     const samples = line.paths.filter(p => p && p.length > 1).flatMap(sample);
     if (!samples.length) continue;
-    // Buffer the query along our line, thinned to one point every ~2 km so
-    // the query stays a sensible size.
-    const thin = samples.filter((_, i) => i % 4 === 0);
+    // Buffer the query along our line, thinned to one point a kilometre so
+    // the query stays a sensible size. Thinner than that and a twisty line
+    // (the DLR round Beckton) cuts its own corners by more than the search
+    // width, OSM's track is never fetched there, and the line reads as wrong
+    // when it is not. The last point is always kept.
+    const thin = samples.filter((_, i) => i % 2 === 0 || i === samples.length - 1);
     const poly = thin.map(p => `${p[0].toFixed(5)},${p[1].toFixed(5)}`).join(',');
-    const query = `[out:json][timeout:90];way["railway"~"^(rail|subway|light_rail|narrow_gauge)$"](around:250,${poly});out geom;`;
+    const query = `[out:json][timeout:90];way["railway"~"^(rail|subway|light_rail|narrow_gauge)$"](around:400,${poly});out geom;`;
     let data;
     try {
       data = await overpass(query);
@@ -160,6 +163,7 @@ async function overpass(query) {
         stretches.push({
           from: nearestStation(samples[i]), to: nearestStation(samples[j - 1]),
           km: +((j - i) * SAMPLE_M / 1000).toFixed(1),
+          // null: no OSM track found near enough to measure at all.
           worstM: Number.isFinite(worst) ? Math.round(worst) : null,
           at: samples[i].map(x => +x.toFixed(5)),
         });
@@ -188,7 +192,7 @@ async function overpass(query) {
   for (const r of bad) {
     console.log(`\n${r.name} (${r.id}): ${r.onTrackPct}% on track, ${r.offKm} km away from OSM`);
     for (const s of r.stretches.slice(0, 6)) {
-      console.log(`   ${s.km} km near ${s.from}${s.to !== s.from ? ` to ${s.to}` : ''}, up to ${s.worstM ?? '?'} m off  [${s.at}]`);
+      console.log(`   ${s.km} km near ${s.from}${s.to !== s.from ? ` to ${s.to}` : ''}, ${s.worstM == null ? 'no OSM track found nearby' : `up to ${s.worstM} m off`}  [${s.at}]`);
     }
   }
   console.log(`\nFull detail: ${out}`);
