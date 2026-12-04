@@ -249,6 +249,14 @@ footer .credit { font-size: 11px; opacity: 0.85; }
 .lines li.net:first-child { padding-top: 0; }
 .lines li.grp { padding-left: 10px; font-size: 13px; font-weight: 600; }
 .lines li.line { padding-left: 36px; }
+.lines .lrow { display: grid; grid-template-columns: auto 14px 1fr; align-items: center;
+  gap: 7px; padding: 1px 0; font-size: 13px; }
+.lines .lrow input { cursor: pointer; }
+.lines .lname { all: unset; cursor: pointer; padding: 2px 4px; margin-left: -4px;
+  border-radius: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lines .lname:hover { color: var(--accent); text-decoration: underline; }
+.lines .lname:focus-visible { outline: 2px solid var(--accent); }
+.lines .lname.on { background: var(--accent); color: #fff; text-decoration: none; }
 .lines li.net label, .lines li.grp label {
   display: flex; align-items: center; gap: 7px; padding: 3px 0; cursor: pointer;
   grid-template-columns: none;

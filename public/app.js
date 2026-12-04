@@ -326,6 +326,7 @@
     if (id && selectedLine) {
       selectedLine = null;
       clearTimeout(lineTimer);
+      for (const b of $('lines').querySelectorAll('.lname.on')) b.classList.remove('on');
       for (const lid of lineObjs.keys()) styleLine(lid, null);
     }
     if (!id || !trains.has(id)) {
@@ -644,8 +645,12 @@
   // Groups start folded so the sidebar shows a dozen headings rather than a
   // hundred and thirty lines; which ones are open is remembered.
   // v2 alongside the new London default: TfL open, National Rail folded.
-  const OPEN_KEY = 'traintracker.linegroups.v2';
-  let openKeys = new Set(['net:Transport for London']);
+  const OPEN_KEY = 'traintracker.linegroups.v3';
+  // London's lines start unfolded, so each Underground line is listed.
+  let openKeys = new Set(['net:Transport for London',
+    'grp:Transport for London|London Underground',
+    'grp:Transport for London|Elizabeth line & DLR',
+    'grp:Transport for London|London Overground']);
   try {
     const saved = localStorage.getItem(OPEN_KEY);
     if (saved) openKeys = new Set(JSON.parse(saved));
@@ -911,6 +916,7 @@
   function selectLine(id) {
     if (selectedId) select(null);
     selectedLine = id;
+    for (const b of $('lines').querySelectorAll('.lname')) b.classList.toggle('on', b.dataset.line === id);
     for (const lid of lineObjs.keys()) styleLine(lid, lid === id ? true : null);
     clearTimeout(lineTimer);
     clearTimeout(lineInfoTimer);
@@ -1095,10 +1101,13 @@
           html += `
           <li class="line" data-net="${esc(n)}" data-group="${esc(g)}" data-find="${
             esc([d.name, d.between, g, (d.places || []).join(' ')].join(' ').toLowerCase())}">
-            <label title="${esc(d.between)}${d.approx ? ' — partly approximate' : ''}">
-            <input type="checkbox" value="${esc(d.id)}"${shownLines.has(d.id) ? ' checked' : ''}>
-            <i style="--c:${esc(d.colour)}"></i><span>${esc(d.name)}</span>
-          </label></li>`;
+            <div class="lrow">
+            <input type="checkbox" value="${esc(d.id)}"${shownLines.has(d.id) ? ' checked' : ''}
+              aria-label="Show ${esc(d.name)} on the map" title="Show or hide on the map">
+            <i style="--c:${esc(d.colour)}"></i>
+            <button type="button" class="lname" data-line="${esc(d.id)}"
+              title="${esc(d.between ? d.between + ' — ' : '')}Click for line information${d.approx ? ' (route partly approximate)' : ''}">${esc(d.name)}</button>
+          </div></li>`;
         }
       }
     }
@@ -1107,6 +1116,14 @@
     // Typing searches every station on a line, so "staines" finds the lines
     // through Staines wherever they are filed.
     $('line-filter').addEventListener('input', applyLineFilter);
+
+    // Clicking a line's name opens its information; only the tick box
+    // shows or hides it.
+    $('lines').addEventListener('click', e => {
+      const nm = e.target.closest('.lname');
+      if (!nm) return;
+      selectLine(selectedLine === nm.dataset.line ? null : nm.dataset.line);
+    });
 
     // Folding a heading open or shut.
     $('lines').addEventListener('click', e => {
