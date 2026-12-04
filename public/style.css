@@ -265,3 +265,15 @@ footer .credit { font-size: 11px; opacity: 0.85; }
 .lines-count { font-size: 11px; color: var(--muted); margin: 4px 0 0; }
 
 #lines-note { margin: 0 0 6px; }
+
+/* ---- line panel: headline numbers, live status, background ---- */
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 14px; }
+.stats div { background: #f4f6f9; border-radius: 8px; padding: 8px 6px; text-align: center; }
+.stats b { display: block; font-size: 18px; font-variant-numeric: tabular-nums; }
+.stats span { display: block; font-size: 10px; color: var(--muted); line-height: 1.25; margin-top: 2px; }
+.status { border-left: 4px solid var(--ontime); background: #f4f6f9; border-radius: 6px;
+  padding: 7px 10px; margin-bottom: 6px; font-size: 13px; }
+.status.minor { border-left-color: var(--late1); }
+.status.bad { border-left-color: var(--late3); }
+.status p { margin: 4px 0 0; font-size: 12px; color: var(--muted); line-height: 1.4; }
+.about { font-size: 13px; line-height: 1.5; }

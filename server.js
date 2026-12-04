@@ -22,6 +22,7 @@ const { loadLocations, loadTocNames, loadDarwinTocNames } = require('./src/locat
 const { TrackNetwork } = require('./src/track');
 const { Lines } = require('./src/lines');
 const { TubeStore } = require('./src/tube');
+const { lineInfo, wikiMisses } = require('./src/line-info');
 
 try { process.loadEnvFile(path.join(__dirname, '.env')); } catch { /* no .env – fine in demo mode */ }
 
@@ -243,7 +244,8 @@ const server = http.createServer((req, res) => {
       };
     }
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ feed: FEED, feeds: FEEDS, merged: mergedSummary(), perFeed: per }, null, 2));
+    return res.end(JSON.stringify({ feed: FEED, feeds: FEEDS, merged: mergedSummary(), perFeed: per,
+      wikipediaTitlesNotFound: wikiMisses() }, null, 2));
   }
   // Everything known about one train, fetched when the panel opens it. Kept
   // off the websocket so the map feed stays small.
@@ -258,6 +260,18 @@ const server = http.createServer((req, res) => {
     const d = st && st.detail ? st.detail(bare) : null;
     res.writeHead(d ? 200 : 404, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify(d || { error: 'not found' }));
+  }
+  // Background and live status for one line, fetched on demand and cached.
+  if (p.startsWith('/api/line-info/')) {
+    const id = decodeURIComponent(p.slice('/api/line-info/'.length));
+    lineInfo(id).then(info => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(info));
+    }).catch(() => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ id, wiki: null, status: null }));
+    });
+    return;
   }
   if (p === '/api/lines') {
     // all() hands back its cached array, so copy it before adding to it or

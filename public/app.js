@@ -874,15 +874,39 @@
     return out;
   }
 
+  let lineInfoData = null, lineInfoFor = null, lineInfoTimer = null;
+
+  // Wikipedia background and TfL's live status, via the server, which caches
+  // both. Rebuilds the panel when they arrive.
+  async function fetchLineInfo(id) {
+    clearTimeout(lineInfoTimer);
+    try {
+      const r = await fetch(`/api/line-info/${encodeURIComponent(id)}`);
+      const d = r.ok ? await r.json() : null;
+      if (selectedLine !== id) return;
+      lineInfoData = d;
+    } catch { if (selectedLine === id) lineInfoData = null; }
+    if (selectedLine !== id) return;
+    lineInfoFor = id;
+    lineSig = null;
+    clearTimeout(lineTimer);
+    renderLine();
+    // Status changes through the day; the background does not, and is cached.
+    if (id.startsWith('tfl-')) lineInfoTimer = setTimeout(() => fetchLineInfo(id), 60000);
+  }
+
   function selectLine(id) {
     if (selectedId) select(null);
     selectedLine = id;
     for (const lid of lineObjs.keys()) styleLine(lid, lid === id ? true : null);
     clearTimeout(lineTimer);
+    clearTimeout(lineInfoTimer);
     lineSig = null;
+    if (lineInfoFor !== id) { lineInfoData = null; lineInfoFor = null; }
     if (!id) { trainPanel.hidden = true; return; }
     trainPanel.hidden = false;
     renderLine();
+    fetchLineInfo(id);
   }
 
   function renderLine() {
@@ -890,13 +914,20 @@
     if (!o) return;
     const d = o.def;
     const list = trainsOnLine(o);
-    const late = list.filter(x => x.t.var > 0);
-    const early = list.filter(x => x.t.var < 0);
+    // Punctuality only over trains that report it: TfL publishes none for the
+    // Underground, and counting those as on time would flatter every line.
+    const timed = list.filter(x => !x.t.nodelay);
+    const late = timed.filter(x => x.t.var > 0);
+    const early = timed.filter(x => x.t.var < 0);
     const worst = late.length ? Math.max(...late.map(x => x.t.var)) : 0;
     const avgLate = late.length
       ? Math.round(late.reduce((a, x) => a + x.t.var, 0) / late.length) : 0;
-    const onTimePct = list.length
-      ? Math.round(100 * (list.length - late.length) / list.length) : null;
+    const avgAll = timed.length
+      ? (timed.reduce((a, x) => a + Math.max(0, x.t.var), 0) / timed.length) : 0;
+    const onTimePct = timed.length
+      ? Math.round(100 * (timed.length - late.length) / timed.length) : null;
+    const info = lineInfoFor === selectedLine ? lineInfoData : null;
+    const moving = list.filter(x => x.t.to).length;
 
     // Who is running on it, busiest first.
     const ops = new Map();
@@ -920,10 +951,11 @@
         li.querySelector('.st').textContent = statusText(x.t);
         li.querySelector('.dot').style.setProperty('--c', colourFor(x.t));
       }
-      const pill = trainPanel.querySelector('.d-pills .pill:last-child');
-      if (pill && onTimePct !== null && /on time$/.test(pill.textContent)) {
-        pill.textContent = `${onTimePct}% on time`;
-      }
+      const set = (id, v) => { const el = $(id); if (el) el.textContent = v; };
+      set('ln-active', String(list.length));
+      set('ln-moving', `${moving} moving, ${list.length - moving} at a station`);
+      if (onTimePct !== null) set('ln-ontime', `${onTimePct}%`);
+      if (timed.length) set('ln-delay', avgAll < 0.5 ? 'none' : `${avgAll.toFixed(1)} min`);
     } else {
       lineSig = sig;
       trainPanel.innerHTML = `
@@ -934,20 +966,40 @@
       <div class="d-toc">${esc(d.between)}</div>
       <div class="d-pills">
         ${d.metres ? `<span class="pill" style="--c:${esc(d.colour)}">${Math.round(d.metres / 1609.344)} miles</span>` : ''}
-        <span class="pill ghost">${list.length} train${list.length === 1 ? '' : 's'}</span>
         ${onTimePct !== null ? `<span class="pill" style="--c:${
           onTimePct >= 90 ? 'var(--ontime)' : onTimePct >= 70 ? 'var(--late1)' : 'var(--late2)'
         }">${onTimePct}% on time</span>` : ''}
         ${d.approx ? '<span class="pill ghost">partly approximate</span>' : ''}
       </div>
 
+      <div class="stats">
+        <div><b id="ln-active">${list.length}</b><span>active train${list.length === 1 ? '' : 's'}</span></div>
+        <div><b id="ln-ontime">${onTimePct !== null ? `${onTimePct}%` : '–'}</b><span>${
+          onTimePct !== null ? 'on time' : 'no delay data'}</span></div>
+        <div><b id="ln-delay">${timed.length ? (avgAll < 0.5 ? 'none' : `${avgAll.toFixed(1)} min`) : '–'}</b><span>average delay</span></div>
+        <div><b>${d.metres ? Math.round(d.metres / 1609.344) : (d.stops || '–')}</b><span>${
+          d.metres ? 'miles long' : 'stations'}</span></div>
+      </div>
+      <p class="d-sub" id="ln-moving">${moving} moving, ${list.length - moving} at a station</p>
+
+      ${info && info.status && info.status.length ? `<h3>Live status from TfL</h3>${info.status.map(st => `
+        <div class="status ${st.severity === 10 ? 'good' : st.severity >= 9 ? 'minor' : 'bad'}">
+          <b>${esc(st.text)}</b>${st.reason ? `<p>${esc(st.reason)}</p>` : ''}
+        </div>`).join('')}` : ''}
+
+      ${info && info.wiki ? `<h3>About</h3>
+        ${info.wiki.description ? `<p class="d-sub">${esc(info.wiki.description)}</p>` : ''}
+        <p class="d-note about">${esc(info.wiki.extract)}</p>
+        <p class="d-sub"><a href="${esc(info.wiki.url)}" target="_blank" rel="noopener">Read more on Wikipedia</a>
+          · text CC BY-SA</p>` : lineInfoFor !== selectedLine ? '<p class="d-sub">Loading background…</p>' : ''}
+
       <h3>The line</h3>
       <div class="d-od">
         ${d.metres ? `<span class="t">Length</span><span>${Math.round(d.metres / 1609.344)} miles
           (${Math.round(d.metres / 1000)} km) end to end</span>` : ''}
         <span class="t">Via</span><span>${d.stops} ${d.metres ? 'principal ' : ''}station${d.stops === 1 ? '' : 's'}</span>
-        ${list.length ? `<span class="t">Punctual</span><span>${
-          list.length - late.length} of ${list.length}${early.length ? `, ${early.length} running early` : ''}</span>` : ''}
+        ${timed.length ? `<span class="t">Punctual</span><span>${
+          timed.length - late.length} of ${timed.length}${early.length ? `, ${early.length} running early` : ''}</span>` : ''}
         ${late.length ? `<span class="t">Delays</span><span>${late.length} late, ${
           avgLate} min on average, worst ${worst} min</span>` : ''}
       </div>
