@@ -256,6 +256,7 @@ class DarwinStore {
       coaches,
       pct: Math.round(coaches.reduce((a, c) => a + c.pct, 0) / coaches.length),
       at: Date.now(),
+      v: 2,
     };
     this.touch(rid);
   }
@@ -273,7 +274,7 @@ class DarwinStore {
     const pct = numberIn(pick);
     if (pct == null) return;
     if (t.loading && t.loading.coaches && t.loading.coaches.length) return;
-    t.loading = { tpl: sl.tpl ? String(sl.tpl).trim() : '', coaches: [], pct: Math.round(pct), at: Date.now() };
+    t.loading = { tpl: sl.tpl ? String(sl.tpl).trim() : '', coaches: [], pct: Math.round(pct), at: Date.now(), v: 2 };
     this.touch(rid);
   }
 
@@ -608,9 +609,9 @@ class DarwinStore {
       t.locs = t.locs.map(l => ({ ...l, place: this.loc(l.tpl) }));
       t.forecast = new Map(t.forecast || []);
       t.trail = t.trail || [];
-      // Saved before coach figures were read correctly: every coach at 0%.
-      if (t.loading && t.loading.coaches && t.loading.coaches.length
-        && t.loading.coaches.every(c => c.pct === 0)) t.loading = null;
+      // Saved before loading figures were read correctly, when a missing
+      // figure came out as 0%. Anything read since carries v: 2.
+      if (t.loading && t.loading.v !== 2 && !(t.loading.pct > 0)) t.loading = null;
       t.dirty = true;
       this.trains.set(t.rid, t);
       this.changed.add(t.rid);
@@ -726,9 +727,16 @@ class DarwinStore {
       if (s && s.ev !== 'NOT STARTED') placed++;
       else notStarted++;
     }
-    let withLoading = 0;
-    for (const t of this.trains.values()) if (t.loading) withLoading++;
-    return { placed, notStarted, noKnownPlace, withSomeUnknownStops: someUnknown, withLoading };
+    // Trains with a loading figure, and how many of those are on the map
+    // now (most figures are for trains that have finished or not started).
+    let withLoading = 0, withLoadingOnMap = 0;
+    for (const t of this.trains.values()) {
+      if (!t.loading) continue;
+      withLoading++;
+      const s = this.payload(t);
+      if (s && s.ev !== 'NOT STARTED') withLoadingOnMap++;
+    }
+    return { placed, notStarted, noKnownPlace, withSomeUnknownStops: someUnknown, withLoading, withLoadingOnMap };
   }
 
   topUnknown(n = 40) {
