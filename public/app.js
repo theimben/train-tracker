@@ -617,34 +617,81 @@
     }
   }
 
-  // Category and text together; a heading disappears when nothing under it
-  // is left showing.
+  // ---- the list as a tree: network > group > line ----
+  // Groups start folded so the sidebar shows a dozen headings rather than a
+  // hundred and thirty lines; which ones are open is remembered.
+  const OPEN_KEY = 'traintracker.linegroups';
+  let openKeys = new Set(['net:National Rail', 'net:Transport for London']);
+  try {
+    const saved = localStorage.getItem(OPEN_KEY);
+    if (saved) openKeys = new Set(JSON.parse(saved));
+  } catch { /* fine */ }
+  const rememberOpen = () => {
+    try { localStorage.setItem(OPEN_KEY, JSON.stringify([...openKeys])); } catch { /* fine */ }
+  };
+  const netKey = net => `net:${net}`;
+  const grpKey = (net, group) => `grp:${net}|${group}`;
+
+  const lineRows = () => [...$('lines').querySelectorAll('li.line')];
+  const query = () => $('line-filter').value.trim().toLowerCase();
+  const matches = (li, q) => !q || li.dataset.find.includes(q);
+
+  // Which lines a heading's checkbox covers: those in its network or group
+  // that match the search box.
+  function rowsIn(scope, net, group, q = query()) {
+    return lineRows().filter(li => li.dataset.net === net
+      && (scope === 'net' || li.dataset.group === group) && matches(li, q));
+  }
+
+  // Show and hide rows, and bring every heading's checkbox and count up to
+  // date. While something is typed in the search box the folds are ignored,
+  // so a match is never hidden inside a closed group.
   function applyLineFilter() {
-    const q = $('line-filter').value.trim().toLowerCase();
-    const g = $('line-group').value;
-    const live = new Set();
-    for (const li of $('lines').children) {
-      if (li.classList.contains('grp')) continue;
-      const hide = (g && li.dataset.group !== g) || (q && !li.dataset.find.includes(q));
-      li.classList.toggle('hidden', hide);
-      if (!hide) live.add(li.dataset.group);
+    const q = query();
+    const liveNet = new Set(), liveGrp = new Set();
+    for (const li of lineRows()) {
+      const m = matches(li, q);
+      const open = q || (openKeys.has(netKey(li.dataset.net))
+        && openKeys.has(grpKey(li.dataset.net, li.dataset.group)));
+      li.classList.toggle('hidden', !m || !open);
+      if (m) {
+        liveNet.add(li.dataset.net);
+        liveGrp.add(grpKey(li.dataset.net, li.dataset.group));
+      }
     }
-    for (const li of $('lines').children) {
-      if (li.classList.contains('grp')) li.classList.toggle('hidden', !live.has(li.dataset.group));
+    for (const li of $('lines').querySelectorAll('li.net, li.grp')) {
+      const isNet = li.classList.contains('net');
+      const net = li.dataset.net, group = li.dataset.group;
+      const key = isNet ? netKey(net) : grpKey(net, group);
+      const show = isNet ? liveNet.has(net)
+        : liveGrp.has(key) && (q || openKeys.has(netKey(net)));
+      li.classList.toggle('hidden', !show);
+      const tw = li.querySelector('.tw');
+      if (tw) tw.setAttribute('aria-expanded', String(!!(q || openKeys.has(key))));
+      // Ticked when every line under it is on, half-ticked when some are.
+      const rows = rowsIn(isNet ? 'net' : 'group', net, group, q);
+      const on = rows.filter(r => r.querySelector('input').checked).length;
+      const cb = li.querySelector('input');
+      cb.checked = rows.length > 0 && on === rows.length;
+      cb.indeterminate = on > 0 && on < rows.length;
+      li.querySelector('.n').textContent = on ? `${on}/${rows.length}` : String(rows.length);
     }
   }
 
-  // Applies to the lines currently listed, so narrowing then pressing All
-  // turns on just those.
-  function setAllLines(on) {
-    for (const li of $('lines').children) {
-      if (li.classList.contains('hidden')) continue;
+  function setRows(rows, on) {
+    for (const li of rows) {
       const cb = li.querySelector('input');
-      if (!cb) continue;
       cb.checked = on;
       setLine(cb.value, on);
     }
     rememberLines();
+    applyLineFilter();
+  }
+
+  // All / None act on whatever the search box leaves matching, folded or not.
+  function setAllLines(on) {
+    const q = query();
+    setRows(lineRows().filter(li => matches(li, q)), on);
   }
 
   // ---- which trains are running on a line ----
@@ -838,31 +885,54 @@
     }
     if (!defs.length) { $('lines').innerHTML = '<li class="muted">No lines defined.</li>'; return; }
 
-    // Grouped, in the order the groups first appear.
-    const groups = [];
+    // Network, then group, in the order they first appear in the data.
+    const nets = [];
+    const groupsOf = new Map();
     for (const d of defs) {
-      const g = d.group || 'Other';
-      if (!groups.includes(g)) groups.push(g);
+      const n = d.network || 'National Rail', g = d.group || 'Other';
+      if (!groupsOf.has(n)) { groupsOf.set(n, []); nets.push(n); }
+      if (!groupsOf.get(n).includes(g)) groupsOf.get(n).push(g);
     }
-    $('lines').innerHTML = groups.map(g => {
-      const rows = defs.filter(d => (d.group || 'Other') === g).map(d => `
-        <li data-group="${esc(g)}" data-find="${
-          esc([d.name, d.between, (d.places || []).join(' ')].join(' ').toLowerCase())}">
-          <label title="${esc(d.between)}${d.approx ? ' — partly approximate' : ''}">
-          <input type="checkbox" value="${esc(d.id)}"${shownLines.has(d.id) ? ' checked' : ''}>
-          <i style="--c:${esc(d.colour)}"></i><span>${esc(d.name)}</span>
-        </label></li>`).join('');
-      return `<li class="grp" data-group="${esc(g)}">${esc(g)}</li>${rows}`;
-    }).join('');
+    const heading = (cls, net, group, label) => `
+      <li class="${cls}" data-net="${esc(net)}"${group ? ` data-group="${esc(group)}"` : ''}>
+        <button type="button" class="tw" aria-expanded="false" aria-label="Show or hide ${esc(label)}"></button>
+        <label><input type="checkbox" data-scope="${cls === 'net' ? 'net' : 'group'}"><span>${esc(label)}</span></label>
+        <span class="n"></span>
+      </li>`;
+    let html = '';
+    for (const n of nets) {
+      html += heading('net', n, '', n);
+      for (const g of groupsOf.get(n)) {
+        html += heading('grp', n, g, g);
+        for (const d of defs) {
+          if ((d.network || 'National Rail') !== n || (d.group || 'Other') !== g) continue;
+          html += `
+          <li class="line" data-net="${esc(n)}" data-group="${esc(g)}" data-find="${
+            esc([d.name, d.between, g, (d.places || []).join(' ')].join(' ').toLowerCase())}">
+            <label title="${esc(d.between)}${d.approx ? ' — partly approximate' : ''}">
+            <input type="checkbox" value="${esc(d.id)}"${shownLines.has(d.id) ? ' checked' : ''}>
+            <i style="--c:${esc(d.colour)}"></i><span>${esc(d.name)}</span>
+          </label></li>`;
+        }
+      }
+    }
+    $('lines').innerHTML = html;
 
-    $('line-group').innerHTML = '<option value="">All categories</option>' +
-      groups.map(g => `<option value="${esc(g)}">${esc(g)} (${
-        defs.filter(d => (d.group || 'Other') === g).length})</option>`).join('');
-
-    // With a hundred-odd lines the list needs narrowing, and All/None are far
-    // more use applied to what you have just narrowed to than to all of them.
+    // Typing searches every station on a line, so "staines" finds the lines
+    // through Staines wherever they are filed.
     $('line-filter').addEventListener('input', applyLineFilter);
-    $('line-group').addEventListener('change', applyLineFilter);
+
+    // Folding a heading open or shut.
+    $('lines').addEventListener('click', e => {
+      const tw = e.target.closest('.tw');
+      if (!tw) return;
+      const li = tw.closest('li');
+      const key = li.classList.contains('net') ? netKey(li.dataset.net)
+        : grpKey(li.dataset.net, li.dataset.group);
+      if (openKeys.has(key)) openKeys.delete(key); else openKeys.add(key);
+      rememberOpen();
+      applyLineFilter();
+    });
 
     for (const d of defs) {
       // A line can be several separate stretches - branches, or a tube line
@@ -894,12 +964,21 @@
     }
 
     $('lines').addEventListener('change', e => {
-      if (!e.target.matches('input[type=checkbox]')) return;
-      setLine(e.target.value, e.target.checked);
+      const cb = e.target;
+      if (!cb.matches('input[type=checkbox]')) return;
+      // A heading's box switches everything under it.
+      if (cb.dataset.scope) {
+        const li = cb.closest('li');
+        setRows(rowsIn(cb.dataset.scope, li.dataset.net, li.dataset.group), cb.checked);
+        return;
+      }
+      setLine(cb.value, cb.checked);
       rememberLines();
+      applyLineFilter();
     });
     $('lines-all').onclick = () => setAllLines(true);
     $('lines-none').onclick = () => setAllLines(false);
+    applyLineFilter();
   }
   loadLines();
 

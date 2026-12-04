@@ -3,7 +3,8 @@
   "id": "wcml",
   "name": "West Coast Main Line",
   "colour": "#c0392b",
-  "group": "Main lines",
+  "network": "National Rail",
+  "group": "Intercity main lines",
   "tiplocs": [
    "EUSTON",
    "MKNSCEN",
@@ -26,7 +27,8 @@
   "id": "ecml",
   "name": "East Coast Main Line",
   "colour": "#1f6fd0",
-  "group": "Main lines",
+  "network": "National Rail",
+  "group": "Intercity main lines",
   "tiplocs": [
    "KNGX",
    "STEVNGE",
@@ -50,7 +52,8 @@
   "id": "gwml",
   "name": "Great Western Main Line",
   "colour": "#0f7a5a",
-  "group": "Main lines",
+  "network": "National Rail",
+  "group": "Intercity main lines",
   "tiplocs": [
    "PADTON",
    "RDNGSTN",
@@ -62,26 +65,11 @@
   ]
  },
  {
-  "id": "swml",
-  "name": "South Wales Main Line",
-  "colour": "#17a673",
-  "group": "Main lines",
-  "tiplocs": [
-   "BRSTPWY",
-   "SEVTNLJ",
-   "NWPTRTG",
-   "CRDFCEN",
-   "BRGEND",
-   "PTALBOT",
-   "NEATH",
-   "SWANSEA"
-  ]
- },
- {
   "id": "mml",
   "name": "Midland Main Line",
   "colour": "#8e44ad",
-  "group": "Main lines",
+  "network": "National Rail",
+  "group": "Intercity main lines",
   "tiplocs": [
    "STPX",
    "LUTON",
@@ -101,7 +89,8 @@
   "id": "geml",
   "name": "Great Eastern Main Line",
   "colour": "#d35400",
-  "group": "Main lines",
+  "network": "National Rail",
+  "group": "Intercity main lines",
   "tiplocs": [
    "LIVST",
    "SHENFLD",
@@ -118,7 +107,8 @@
   "id": "swml2",
   "name": "South Western Main Line",
   "colour": "#2c7a7b",
-  "group": "Main lines",
+  "network": "National Rail",
+  "group": "Intercity main lines",
   "tiplocs": [
    "WATRLOO",
    "WOKI119",
@@ -133,40 +123,11 @@
   ]
  },
  {
-  "id": "bml",
-  "name": "Brighton Main Line",
-  "colour": "#005ea5",
-  "group": "Main lines",
-  "tiplocs": [
-   "VICTRIC",
-   "CLPHMJC",
-   "ECROYDN",
-   "GTWK",
-   "THBDGS",
-   "HYWRDSH",
-   "BRGHTN"
-  ]
- },
- {
-  "id": "chiltern",
-  "name": "Chiltern Main Line",
-  "colour": "#7f8c8d",
-  "group": "Main lines",
-  "tiplocs": [
-   "MARYLBN",
-   "HWYCOMB",
-   "BCSTN",
-   "BNBR",
-   "LMNGTNS",
-   "SOLIHUL",
-   "BHAMMRS"
-  ]
- },
- {
   "id": "xc",
   "name": "Birmingham to Bristol",
   "colour": "#e67e22",
-  "group": "Main lines",
+  "network": "National Rail",
+  "group": "Intercity main lines",
   "tiplocs": [
    "BHAMNWS",
    "UNVRSYB",
@@ -179,10 +140,603 @@
   ]
  },
  {
+  "id": "hs1",
+  "name": "High Speed 1",
+  "colour": "#d32f2f",
+  "network": "National Rail",
+  "group": "Intercity main lines",
+  "tiplocs": [
+   "STPX",
+   "STFORDI",
+   "EBSFLTI",
+   "ASHFKY"
+  ]
+ },
+ {
+  "id": "bhamleeds",
+  "name": "Birmingham to Leeds",
+  "colour": "#1976d2",
+  "network": "National Rail",
+  "group": "Intercity main lines",
+  "tiplocs": [
+   "BHAMNWS",
+   "TMWTHLL",
+   "BURTNOT",
+   "DRBY",
+   "CHFD",
+   "SHEFFLD",
+   "WKFLDWG",
+   "LEEDS"
+  ]
+ },
+ {
+  "id": "wloo-rdg",
+  "name": "Waterloo to Reading",
+  "colour": "#1565c0",
+  "network": "National Rail",
+  "group": "London: south west & Surrey",
+  "tiplocs": [
+   "WATRLOO",
+   "CLPHMJC",
+   "RICHMND",
+   "TWCKNHM",
+   "FELTHAM",
+   "STAINES",
+   "EGHAM",
+   "VRGNWTR",
+   "ASCOT",
+   "BRACKNL",
+   "WOKNGHM",
+   "RDNGSTN"
+  ]
+ },
+ {
+  "id": "chertsey",
+  "name": "Chertsey Loop",
+  "colour": "#ef6c00",
+  "network": "National Rail",
+  "group": "London: south west & Surrey",
+  "tiplocs": [
+   "WEYBDGE",
+   "ADLESTN",
+   "CHTSEY",
+   "VRGNWTR"
+  ]
+ },
+ {
+  "id": "windsor",
+  "name": "Windsor Line",
+  "colour": "#6a1b9a",
+  "network": "National Rail",
+  "group": "London: south west & Surrey",
+  "tiplocs": [
+   "WATRLOO",
+   "RICHMND",
+   "TWCKNHM",
+   "STAINES",
+   "WSORAER"
+  ]
+ },
+ {
+  "id": "hounslow",
+  "name": "Hounslow Loop",
+  "colour": "#00838f",
+  "network": "National Rail",
+  "group": "London: south west & Surrey",
+  "tiplocs": [
+   "WATRLOO",
+   "BARNES",
+   "BNTFORD",
+   "HOUNSLW",
+   "FELTHAM"
+  ]
+ },
+ {
+  "id": "kingston",
+  "name": "Kingston Loop",
+  "colour": "#2e7d32",
+  "network": "National Rail",
+  "group": "London: south west & Surrey",
+  "tiplocs": [
+   "WATRLOO",
+   "WDON",
+   "KGSTON",
+   "TWCKNHM"
+  ]
+ },
+ {
+  "id": "shepperton",
+  "name": "Shepperton Branch",
+  "colour": "#8d6e63",
+  "network": "National Rail",
+  "group": "London: south west & Surrey",
+  "tiplocs": [
+   "TWCKNHM",
+   "STRWBYH",
+   "HAMPTON",
+   "SUNBURY",
+   "SHEPRTN"
+  ]
+ },
+ {
+  "id": "pompey",
+  "name": "Portsmouth Direct Line",
+  "colour": "#ad1457",
+  "network": "National Rail",
+  "group": "London: south west & Surrey",
+  "tiplocs": [
+   "WOKI119",
+   "GUILDFD",
+   "HASLEMR",
+   "PTRSFLD",
+   "HAVANT",
+   "CLRNCEP"
+  ]
+ },
+ {
+  "id": "newguildford",
+  "name": "New Guildford Line",
+  "colour": "#5d4037",
+  "network": "National Rail",
+  "group": "London: south west & Surrey",
+  "tiplocs": [
+   "SURBITN",
+   "CLYGATE",
+   "OXSHOTT",
+   "EFNGHMJ",
+   "HRSLEY",
+   "GUILDFD"
+  ]
+ },
+ {
+  "id": "alton",
+  "name": "Alton Line",
+  "colour": "#827717",
+  "network": "National Rail",
+  "group": "London: south west & Surrey",
+  "tiplocs": [
+   "BRKWOOD",
+   "ALDRSHT",
+   "FARNHAM",
+   "BNTEY",
+   "ALTON"
+  ]
+ },
+ {
+  "id": "northdowns",
+  "name": "North Downs Line",
+  "colour": "#00695c",
+  "network": "National Rail",
+  "group": "London: south west & Surrey",
+  "tiplocs": [
+   "RDNGSTN",
+   "WOKNGHM",
+   "GUILDFD",
+   "DORKING",
+   "REIGATE",
+   "REDH487"
+  ]
+ },
+ {
+  "id": "bml",
+  "name": "Brighton Main Line",
+  "colour": "#005ea5",
+  "network": "National Rail",
+  "group": "London: Sussex & Thameslink",
+  "tiplocs": [
+   "VICTRIC",
+   "CLPHMJC",
+   "ECROYDN",
+   "GTWK",
+   "THBDGS",
+   "HYWRDSH",
+   "BRGHTN"
+  ]
+ },
+ {
+  "id": "eastcoastway",
+  "name": "East Coastway",
+  "colour": "#c2185b",
+  "network": "National Rail",
+  "group": "London: Sussex & Thameslink",
+  "tiplocs": [
+   "BRGHTN",
+   "LEWES",
+   "POLGATE",
+   "EBOURNE",
+   "BEXHILL",
+   "HASTCHS"
+  ]
+ },
+ {
+  "id": "westcoastway",
+  "name": "West Coastway",
+  "colour": "#0f7a5a",
+  "network": "National Rail",
+  "group": "London: Sussex & Thameslink",
+  "tiplocs": [
+   "BRGHTN",
+   "HOVE",
+   "WORTHNG",
+   "BRHM",
+   "CHCHSTR",
+   "HAVANT",
+   "CLRNCEP"
+  ]
+ },
+ {
+  "id": "arunvalley",
+  "name": "Arun Valley Line",
+  "colour": "#e67e22",
+  "network": "National Rail",
+  "group": "London: Sussex & Thameslink",
+  "tiplocs": [
+   "HORSHAM",
+   "PULBRO",
+   "ARUNDEL",
+   "BRHM"
+  ]
+ },
+ {
+  "id": "thameslink",
+  "name": "Thameslink",
+  "colour": "#1f6fd0",
+  "network": "National Rail",
+  "group": "London: Sussex & Thameslink",
+  "tiplocs": [
+   "BEDFDM",
+   "LUTON",
+   "STALBCY",
+   "STPX",
+   "BLFR",
+   "ECROYDN",
+   "GTWK",
+   "BRGHTN"
+  ]
+ },
+ {
+  "id": "chatham",
+  "name": "Chatham Main Line",
+  "colour": "#283593",
+  "network": "National Rail",
+  "group": "London: Kent",
+  "tiplocs": [
+   "VICTRIC",
+   "BROMLYS",
+   "RCHT",
+   "CHATHAM",
+   "GLNGHMK",
+   "FAVRSHM",
+   "CNTBE",
+   "DOVERP"
+  ]
+ },
+ {
+  "id": "seml",
+  "name": "South Eastern Main Line",
+  "colour": "#b71c1c",
+  "network": "National Rail",
+  "group": "London: Kent",
+  "tiplocs": [
+   "CHRX",
+   "LNDNBDC",
+   "SVNOAKS",
+   "TONBDG",
+   "ASHFKY",
+   "FLKSTNC",
+   "DOVERP"
+  ]
+ },
+ {
+  "id": "hastings",
+  "name": "Hastings Line",
+  "colour": "#4527a0",
+  "network": "National Rail",
+  "group": "London: Kent",
+  "tiplocs": [
+   "TONBDG",
+   "TUNWELL",
+   "WADHRST",
+   "BATTLE",
+   "HASTCHS"
+  ]
+ },
+ {
+  "id": "marshlink",
+  "name": "Marshlink Line",
+  "colour": "#7f8c8d",
+  "network": "National Rail",
+  "group": "London: Kent",
+  "tiplocs": [
+   "ASHFKY",
+   "RYEE",
+   "HASTCHS"
+  ]
+ },
+ {
+  "id": "hertfordloop",
+  "name": "Hertford Loop",
+  "colour": "#558b2f",
+  "network": "National Rail",
+  "group": "London: north & east",
+  "tiplocs": [
+   "FNPK",
+   "GORDONH",
+   "HFDN",
+   "WATONAS",
+   "STEVNGE"
+  ]
+ },
+ {
+  "id": "waml",
+  "name": "West Anglia Main Line",
+  "colour": "#00897b",
+  "network": "National Rail",
+  "group": "London: north & east",
+  "tiplocs": [
+   "LIVST",
+   "TTNHMHL",
+   "BROXBRN",
+   "BSHPSFD",
+   "AUDLEYE",
+   "CAMBDGE"
+  ]
+ },
+ {
+  "id": "hertfordeast",
+  "name": "Hertford East Branch",
+  "colour": "#9b59b6",
+  "network": "National Rail",
+  "group": "London: north & east",
+  "tiplocs": [
+   "BROXBRN",
+   "WARE",
+   "HERTFDE"
+  ]
+ },
+ {
+  "id": "nll",
+  "name": "North London Line",
+  "colour": "#e65100",
+  "network": "National Rail",
+  "group": "London: north & east",
+  "tiplocs": [
+   "RICHMND",
+   "GNRSBRY",
+   "WLSDJHL",
+   "CMDNRD",
+   "HIGHBYA",
+   "STFD"
+  ]
+ },
+ {
+  "id": "goblin",
+  "name": "Gospel Oak to Barking",
+  "colour": "#ff8f00",
+  "network": "National Rail",
+  "group": "London: north & east",
+  "tiplocs": [
+   "GOSPLOK",
+   "WLTHQRD",
+   "BARKING"
+  ]
+ },
+ {
+  "id": "watforddc",
+  "name": "Watford DC Line",
+  "colour": "#6d4c41",
+  "network": "National Rail",
+  "group": "London: north & east",
+  "tiplocs": [
+   "EUSTON",
+   "WLSDJHL",
+   "HROW",
+   "WATFDJ"
+  ]
+ },
+ {
+  "id": "abbey",
+  "name": "Abbey Line",
+  "colour": "#43a047",
+  "network": "National Rail",
+  "group": "London: north & east",
+  "tiplocs": [
+   "WATFDJ",
+   "STALBNA"
+  ]
+ },
+ {
+  "id": "c2c",
+  "name": "Essex Thameside",
+  "colour": "#8e24aa",
+  "network": "National Rail",
+  "group": "London: north & east",
+  "tiplocs": [
+   "FENCHRS",
+   "BARKING",
+   "UPMNSP6",
+   "BASILDN",
+   "STHCENT",
+   "SHBRYNS"
+  ]
+ },
+ {
+  "id": "sunshine",
+  "name": "Sunshine Coast Line",
+  "colour": "#fbc02d",
+  "network": "National Rail",
+  "group": "London: north & east",
+  "tiplocs": [
+   "CLCHSTR",
+   "CLACTON"
+  ]
+ },
+ {
+  "id": "chiltern",
+  "name": "Chiltern Main Line",
+  "colour": "#7f8c8d",
+  "network": "National Rail",
+  "group": "Thames Valley & Cotswolds",
+  "tiplocs": [
+   "MARYLBN",
+   "HWYCOMB",
+   "BCSTN",
+   "BNBR",
+   "LMNGTNS",
+   "SOLIHUL",
+   "BHAMMRS"
+  ]
+ },
+ {
+  "id": "marstonvale",
+  "name": "Marston Vale Line",
+  "colour": "#795548",
+  "network": "National Rail",
+  "group": "Thames Valley & Cotswolds",
+  "tiplocs": [
+   "BLTCHLY",
+   "WOBURNS",
+   "BEDFDM"
+  ]
+ },
+ {
+  "id": "aylesbury",
+  "name": "Aylesbury Line",
+  "colour": "#455a64",
+  "network": "National Rail",
+  "group": "Thames Valley & Cotswolds",
+  "tiplocs": [
+   "MARYLBN",
+   "AMERSHM",
+   "AYLSBRY",
+   "AYLSPWY"
+  ]
+ },
+ {
+  "id": "cotswold",
+  "name": "Cotswold Line",
+  "colour": "#689f38",
+  "network": "National Rail",
+  "group": "Thames Valley & Cotswolds",
+  "tiplocs": [
+   "OXFD",
+   "CHBURY",
+   "MINMARS",
+   "EVESHAM",
+   "WORCSSH",
+   "GTMLVRN",
+   "HEREFRD"
+  ]
+ },
+ {
+  "id": "goldenvalley",
+  "name": "Golden Valley Line",
+  "colour": "#fbc02d",
+  "network": "National Rail",
+  "group": "Thames Valley & Cotswolds",
+  "tiplocs": [
+   "SDON",
+   "KEMBLE",
+   "STRUD",
+   "GLOSTER"
+  ]
+ },
+ {
+  "id": "cherwell",
+  "name": "Oxford to Banbury",
+  "colour": "#5e35b1",
+  "network": "National Rail",
+  "group": "Thames Valley & Cotswolds",
+  "tiplocs": [
+   "DIDCOTP",
+   "OXFD",
+   "BNBR",
+   "LMNGTNS"
+  ]
+ },
+ {
+  "id": "fenline",
+  "name": "Fen Line",
+  "colour": "#16a085",
+  "network": "National Rail",
+  "group": "East Anglia",
+  "tiplocs": [
+   "CAMBDGE",
+   "ELYY",
+   "DOWNHAM",
+   "KLYNN"
+  ]
+ },
+ {
+  "id": "eastsuffolk",
+  "name": "East Suffolk Line",
+  "colour": "#6d4c41",
+  "network": "National Rail",
+  "group": "East Anglia",
+  "tiplocs": [
+   "IPSWICH",
+   "WODBDGE",
+   "SXMNDHM",
+   "LOWSTFT"
+  ]
+ },
+ {
+  "id": "wherry",
+  "name": "Wherry Lines",
+  "colour": "#0288d1",
+  "network": "National Rail",
+  "group": "East Anglia",
+  "tiplocs": [
+   "NRCH",
+   "ACLE",
+   "YARMTH"
+  ]
+ },
+ {
+  "id": "bittern",
+  "name": "Bittern Line",
+  "colour": "#43a047",
+  "network": "National Rail",
+  "group": "East Anglia",
+  "tiplocs": [
+   "NRCH",
+   "NWALSHM",
+   "SHRGHAM"
+  ]
+ },
+ {
+  "id": "breckland",
+  "name": "Breckland Line",
+  "colour": "#f57c00",
+  "network": "National Rail",
+  "group": "East Anglia",
+  "tiplocs": [
+   "NRCH",
+   "THETFD",
+   "ELYY",
+   "CAMBDGE"
+  ]
+ },
+ {
+  "id": "ipswcam",
+  "name": "Ipswich to Cambridge",
+  "colour": "#7b1fa2",
+  "network": "National Rail",
+  "group": "East Anglia",
+  "tiplocs": [
+   "IPSWICH",
+   "STWMRKT",
+   "BSTEDMS",
+   "NWMKET",
+   "CAMBDGE"
+  ]
+ },
+ {
   "id": "wofe",
   "name": "West of England Line",
   "colour": "#9b59b6",
-  "group": "Main lines",
+  "network": "National Rail",
+  "group": "South West England",
   "tiplocs": [
    "WATRLOO",
    "BSNGSEB",
@@ -199,7 +753,8 @@
   "id": "devon",
   "name": "Exeter to Plymouth",
   "colour": "#16a085",
-  "group": "Main lines",
+  "network": "National Rail",
+  "group": "South West England",
   "tiplocs": [
    "EXETRSD",
    "DAWLISH",
@@ -213,7 +768,8 @@
   "id": "cornish",
   "name": "Cornish Main Line",
   "colour": "#c2185b",
-  "group": "Main lines",
+  "network": "National Rail",
+  "group": "South West England",
   "tiplocs": [
    "PLYMTH",
    "LISKARD",
@@ -228,28 +784,153 @@
   ]
  },
  {
-  "id": "settle",
-  "name": "Settle and Carlisle",
-  "colour": "#6d4c41",
-  "group": "Main lines",
+  "id": "severnbeach",
+  "name": "Severn Beach Line",
+  "colour": "#0097a7",
+  "network": "National Rail",
+  "group": "South West England",
   "tiplocs": [
-   "LEEDS",
-   "KEIGHLY",
-   "SKPT",
-   "SETTLE",
-   "HTNRIBL",
-   "GARSDLE",
-   "KSTP",
-   "APBY",
-   "LWBY",
-   "CARLILE"
+   "BRSTLTM",
+   "CLFDOWN",
+   "AVONDKJ",
+   "SVRNBCH"
+  ]
+ },
+ {
+  "id": "wessex",
+  "name": "Heart of Wessex Line",
+  "colour": "#8d6e63",
+  "network": "National Rail",
+  "group": "South West England",
+  "tiplocs": [
+   "BRSTLTM",
+   "BATHSPA",
+   "WSTBRYW",
+   "CCARY",
+   "YOVILPM",
+   "DRCHW",
+   "WEYMTH"
+  ]
+ },
+ {
+  "id": "bristolexeter",
+  "name": "Bristol to Exeter",
+  "colour": "#1e88e5",
+  "network": "National Rail",
+  "group": "South West England",
+  "tiplocs": [
+   "BRSTLTM",
+   "WSMARE",
+   "TAUN611",
+   "TIVIPW",
+   "EXETRSD"
+  ]
+ },
+ {
+  "id": "avocet",
+  "name": "Avocet Line",
+  "colour": "#e53935",
+  "network": "National Rail",
+  "group": "South West England",
+  "tiplocs": [
+   "EXETRSD",
+   "EXETERC",
+   "EXMOUTH"
+  ]
+ },
+ {
+  "id": "tarka",
+  "name": "Tarka Line",
+  "colour": "#43a047",
+  "network": "National Rail",
+  "group": "South West England",
+  "tiplocs": [
+   "EXETRSD",
+   "CREDITN",
+   "BRNSTPL"
+  ]
+ },
+ {
+  "id": "tamar",
+  "name": "Tamar Valley Line",
+  "colour": "#00838f",
+  "network": "National Rail",
+  "group": "South West England",
+  "tiplocs": [
+   "PLYMTH",
+   "BEREALS",
+   "GUNISLK"
+  ]
+ },
+ {
+  "id": "looe",
+  "name": "Looe Valley Line",
+  "colour": "#7cb342",
+  "network": "National Rail",
+  "group": "South West England",
+  "tiplocs": [
+   "LISKARD",
+   "LOOE"
+  ]
+ },
+ {
+  "id": "newquay",
+  "name": "Atlantic Coast Line",
+  "colour": "#fb8c00",
+  "network": "National Rail",
+  "group": "South West England",
+  "tiplocs": [
+   "PARR",
+   "NEWQUAY"
+  ]
+ },
+ {
+  "id": "falmouth",
+  "name": "Maritime Line",
+  "colour": "#00acc1",
+  "network": "National Rail",
+  "group": "South West England",
+  "tiplocs": [
+   "TRURO",
+   "PRYN",
+   "FALMTHD"
+  ]
+ },
+ {
+  "id": "stives",
+  "name": "St Ives Bay Line",
+  "colour": "#d81b60",
+  "network": "National Rail",
+  "group": "South West England",
+  "tiplocs": [
+   "STERTH",
+   "CARBISB",
+   "STIVES"
+  ]
+ },
+ {
+  "id": "swml",
+  "name": "South Wales Main Line",
+  "colour": "#17a673",
+  "network": "National Rail",
+  "group": "Wales",
+  "tiplocs": [
+   "BRSTPWY",
+   "SEVTNLJ",
+   "NWPTRTG",
+   "CRDFCEN",
+   "BRGEND",
+   "PTALBOT",
+   "NEATH",
+   "SWANSEA"
   ]
  },
  {
   "id": "nwales",
   "name": "North Wales Coast Line",
   "colour": "#00838f",
-  "group": "Main lines",
+  "network": "National Rail",
+  "group": "Wales",
   "tiplocs": [
    "CREWE",
    "CHST",
@@ -266,7 +947,8 @@
   "id": "cambrian",
   "name": "Cambrian Line",
   "colour": "#558b2f",
-  "group": "Main lines",
+  "network": "National Rail",
+  "group": "Wales",
   "tiplocs": [
    "SHRWBY",
    "WELSHPL",
@@ -281,7 +963,8 @@
   "id": "hol",
   "name": "Heart of Wales Line",
   "colour": "#827717",
-  "group": "Main lines",
+  "network": "National Rail",
+  "group": "Wales",
   "tiplocs": [
    "SHRWBY",
    "CRAVENA",
@@ -295,10 +978,165 @@
   ]
  },
  {
+  "id": "marches",
+  "name": "Marches Line",
+  "colour": "#00695c",
+  "network": "National Rail",
+  "group": "Wales",
+  "tiplocs": [
+   "NWPTRTG",
+   "ABRGVNY",
+   "HEREFRD",
+   "CRAVENA",
+   "SHRWBY"
+  ]
+ },
+ {
+  "id": "rhymney",
+  "name": "Rhymney Line",
+  "colour": "#c62828",
+  "network": "National Rail",
+  "group": "Wales",
+  "tiplocs": [
+   "CRDFCEN",
+   "CRPHLY",
+   "BARGOED",
+   "RHYMNEY"
+  ]
+ },
+ {
+  "id": "treherbert",
+  "name": "Treherbert Line",
+  "colour": "#1565c0",
+  "network": "National Rail",
+  "group": "Wales",
+  "tiplocs": [
+   "CRDFCEN",
+   "PTYPRID",
+   "TREORCY",
+   "TREHRBT"
+  ]
+ },
+ {
+  "id": "merthyr",
+  "name": "Merthyr Line",
+  "colour": "#2e7d32",
+  "network": "National Rail",
+  "group": "Wales",
+  "tiplocs": [
+   "CRDFCEN",
+   "PTYPRID",
+   "MERTHYR"
+  ]
+ },
+ {
+  "id": "aberdare",
+  "name": "Aberdare Line",
+  "colour": "#ef6c00",
+  "network": "National Rail",
+  "group": "Wales",
+  "tiplocs": [
+   "PTYPRID",
+   "ABDARE"
+  ]
+ },
+ {
+  "id": "westwales",
+  "name": "West Wales Line",
+  "colour": "#6a1b9a",
+  "network": "National Rail",
+  "group": "Wales",
+  "tiplocs": [
+   "SWANSEA",
+   "LLNLLI",
+   "CMTHN",
+   "WHLAND",
+   "HAVRFDW",
+   "MLFDHVN"
+  ]
+ },
+ {
+  "id": "pembroke",
+  "name": "Pembroke Dock Line",
+  "colour": "#00897b",
+  "network": "National Rail",
+  "group": "Wales",
+  "tiplocs": [
+   "WHLAND",
+   "TENBY",
+   "PEMBRKD"
+  ]
+ },
+ {
+  "id": "conwyvalley",
+  "name": "Conwy Valley Line",
+  "colour": "#558b2f",
+  "network": "National Rail",
+  "group": "Wales",
+  "tiplocs": [
+   "LANDUDJ",
+   "BETSYCD",
+   "BLAENAU"
+  ]
+ },
+ {
+  "id": "borderlands",
+  "name": "Borderlands Line",
+  "colour": "#5e35b1",
+  "network": "National Rail",
+  "group": "Wales",
+  "tiplocs": [
+   "WREXHMC",
+   "BCKY",
+   "BDSTON"
+  ]
+ },
+ {
+  "id": "crosscity",
+  "name": "Cross City Line",
+  "colour": "#c62828",
+  "network": "National Rail",
+  "group": "Midlands",
+  "tiplocs": [
+   "LCHTTVL",
+   "SUTCO",
+   "BHAMNWS",
+   "UNVRSYB",
+   "LONB",
+   "RDIT"
+  ]
+ },
+ {
+  "id": "sheflincoln",
+  "name": "Sheffield to Lincoln",
+  "colour": "#5d4037",
+  "network": "National Rail",
+  "group": "Midlands",
+  "tiplocs": [
+   "SHEFFLD",
+   "WORKSOP",
+   "RTFD",
+   "LINCLNC"
+  ]
+ },
+ {
+  "id": "robinhood",
+  "name": "Robin Hood Line",
+  "colour": "#2e7d32",
+  "network": "National Rail",
+  "group": "Midlands",
+  "tiplocs": [
+   "NTNG",
+   "MFLDTWN",
+   "WORKSOP"
+  ]
+ },
+ {
   "id": "tpn",
   "name": "Leeds to Manchester",
   "colour": "#ad1457",
-  "group": "Main lines",
+  "network": "National Rail",
+  "group": "North West",
   "tiplocs": [
    "LEEDS",
    "DWBY",
@@ -311,7 +1149,8 @@
   "id": "hope",
   "name": "Hope Valley Line",
   "colour": "#2e7d32",
-  "group": "Main lines",
+  "network": "National Rail",
+  "group": "North West",
   "tiplocs": [
    "SHEFFLD",
    "GRNDLFD",
@@ -323,25 +1162,11 @@
   ]
  },
  {
-  "id": "tyne",
-  "name": "Tyne Valley Line",
-  "colour": "#4527a0",
-  "group": "Main lines",
-  "tiplocs": [
-   "NWCSTLE",
-   "PRUDHOE",
-   "HEXHAM",
-   "HYDB",
-   "HLTWHST",
-   "BRMPTNC",
-   "CARLILE"
-  ]
- },
- {
   "id": "cumbrian",
   "name": "Cumbrian Coast Line",
   "colour": "#00695c",
-  "group": "Main lines",
+  "network": "National Rail",
+  "group": "North West",
   "tiplocs": [
    "CARLILE",
    "WIGTON",
@@ -358,10 +1183,211 @@
   ]
  },
  {
+  "id": "chatmoss",
+  "name": "Liverpool to Manchester",
+  "colour": "#00acc1",
+  "network": "National Rail",
+  "group": "North West",
+  "tiplocs": [
+   "LVRPLSH",
+   "NWTNLW",
+   "MNCROXR",
+   "MNCRPIC"
+  ]
+ },
+ {
+  "id": "clc",
+  "name": "Cheshire Lines",
+  "colour": "#7cb342",
+  "network": "National Rail",
+  "group": "North West",
+  "tiplocs": [
+   "LVRPLSH",
+   "WIDNES",
+   "WRGT",
+   "MNCROXR"
+  ]
+ },
+ {
+  "id": "blackpool",
+  "name": "Manchester to Blackpool",
+  "colour": "#d81b60",
+  "network": "National Rail",
+  "group": "North West",
+  "tiplocs": [
+   "MNCRPIC",
+   "BOLTON",
+   "PRST",
+   "BLCKPLN"
+  ]
+ },
+ {
+  "id": "windermere",
+  "name": "Windermere Branch",
+  "colour": "#00838f",
+  "network": "National Rail",
+  "group": "North West",
+  "tiplocs": [
+   "OXENHLM",
+   "KENDAL",
+   "WMER"
+  ]
+ },
+ {
+  "id": "settle",
+  "name": "Settle and Carlisle",
+  "colour": "#6d4c41",
+  "network": "National Rail",
+  "group": "Yorkshire & North East",
+  "tiplocs": [
+   "LEEDS",
+   "KEIGHLY",
+   "SKPT",
+   "SETTLE",
+   "HTNRIBL",
+   "GARSDLE",
+   "KSTP",
+   "APBY",
+   "LWBY",
+   "CARLILE"
+  ]
+ },
+ {
+  "id": "tyne",
+  "name": "Tyne Valley Line",
+  "colour": "#4527a0",
+  "network": "National Rail",
+  "group": "Yorkshire & North East",
+  "tiplocs": [
+   "NWCSTLE",
+   "PRUDHOE",
+   "HEXHAM",
+   "HYDB",
+   "HLTWHST",
+   "BRMPTNC",
+   "CARLILE"
+  ]
+ },
+ {
+  "id": "calder",
+  "name": "Calder Valley Line",
+  "colour": "#f4511e",
+  "network": "National Rail",
+  "group": "Yorkshire & North East",
+  "tiplocs": [
+   "LEEDS",
+   "BRADIN",
+   "HLFX",
+   "HBDNBDG",
+   "RCHDALE",
+   "MNCRVHS"
+  ]
+ },
+ {
+  "id": "airedale",
+  "name": "Airedale Line",
+  "colour": "#039be5",
+  "network": "National Rail",
+  "group": "Yorkshire & North East",
+  "tiplocs": [
+   "LEEDS",
+   "SHPY",
+   "KEIGHLY",
+   "SKPT"
+  ]
+ },
+ {
+  "id": "wharfedale",
+  "name": "Wharfedale Line",
+  "colour": "#8e63c8",
+  "network": "National Rail",
+  "group": "Yorkshire & North East",
+  "tiplocs": [
+   "LEEDS",
+   "GUISELY",
+   "ILKLEY"
+  ]
+ },
+ {
+  "id": "harrogate",
+  "name": "Harrogate Line",
+  "colour": "#00796b",
+  "network": "National Rail",
+  "group": "Yorkshire & North East",
+  "tiplocs": [
+   "LEEDS",
+   "HAGT",
+   "YORK"
+  ]
+ },
+ {
+  "id": "yorkscarb",
+  "name": "York to Scarborough",
+  "colour": "#546e7a",
+  "network": "National Rail",
+  "group": "Yorkshire & North East",
+  "tiplocs": [
+   "YORK",
+   "MALTON",
+   "SCARBRO"
+  ]
+ },
+ {
+  "id": "eskvalley",
+  "name": "Esk Valley Line",
+  "colour": "#33691e",
+  "network": "National Rail",
+  "group": "Yorkshire & North East",
+  "tiplocs": [
+   "MDLSBRO",
+   "BTRSBY",
+   "WTBY"
+  ]
+ },
+ {
+  "id": "durhamcoast",
+  "name": "Durham Coast Line",
+  "colour": "#4e342e",
+  "network": "National Rail",
+  "group": "Yorkshire & North East",
+  "tiplocs": [
+   "NWCSTLE",
+   "SNDRLND",
+   "HRTLEPL",
+   "MDLSBRO"
+  ]
+ },
+ {
+  "id": "teesvalley",
+  "name": "Tees Valley Line",
+  "colour": "#0277bd",
+  "network": "National Rail",
+  "group": "Yorkshire & North East",
+  "tiplocs": [
+   "DLTN",
+   "MDLSBRO",
+   "SBRN"
+  ]
+ },
+ {
+  "id": "hull",
+  "name": "Doncaster to Hull",
+  "colour": "#ad1457",
+  "network": "National Rail",
+  "group": "Yorkshire & North East",
+  "tiplocs": [
+   "DONC",
+   "GOOLE",
+   "BROUGH",
+   "HULL"
+  ]
+ },
+ {
   "id": "highland",
   "name": "Highland Main Line",
   "colour": "#1565c0",
-  "group": "Main lines",
+  "network": "National Rail",
+  "group": "Scotland",
   "tiplocs": [
    "PERTH",
    "DUNKELD",
@@ -377,7 +1403,8 @@
   "id": "whl",
   "name": "West Highland Line",
   "colour": "#00897b",
-  "group": "Main lines",
+  "network": "National Rail",
+  "group": "Scotland",
   "tiplocs": [
    "GLGQHL",
    "DMBRTNC",
@@ -398,7 +1425,8 @@
   "id": "mallaig",
   "name": "Fort William to Mallaig",
   "colour": "#43a047",
-  "group": "Main lines",
+  "network": "National Rail",
+  "group": "Scotland",
   "tiplocs": [
    "FRTWLM",
    "BANAVIE",
@@ -413,7 +1441,8 @@
   "id": "farnorth",
   "name": "Far North Line",
   "colour": "#283593",
-  "group": "Main lines",
+  "network": "National Rail",
+  "group": "Scotland",
   "tiplocs": [
    "IVRNALC",
    "DING1LC",
@@ -430,7 +1459,8 @@
   "id": "gsw",
   "name": "Glasgow South Western Line",
   "colour": "#b71c1c",
-  "group": "Main lines",
+  "network": "National Rail",
+  "group": "Scotland",
   "tiplocs": [
    "GLGC",
    "KILMRNK",
@@ -443,7 +1473,8 @@
   "id": "eandg",
   "name": "Edinburgh to Glasgow via Falkirk",
   "colour": "#ef6c00",
-  "group": "Main lines",
+  "network": "National Rail",
+  "group": "Scotland",
   "tiplocs": [
    "EDINBUR",
    "LNLTHGW",
@@ -455,938 +1486,10 @@
   ]
  },
  {
-  "id": "wloo-rdg",
-  "name": "Waterloo to Reading",
-  "colour": "#1565c0",
-  "group": "London & South East",
-  "tiplocs": [
-   "WATRLOO",
-   "CLPHMJC",
-   "RICHMND",
-   "TWCKNHM",
-   "FELTHAM",
-   "STAINES",
-   "EGHAM",
-   "VRGNWTR",
-   "ASCOT",
-   "BRACKNL",
-   "WOKNGHM",
-   "RDNGSTN"
-  ]
- },
- {
-  "id": "chertsey",
-  "name": "Chertsey Loop",
-  "colour": "#ef6c00",
-  "group": "London & South East",
-  "tiplocs": [
-   "WEYBDGE",
-   "ADLESTN",
-   "CHTSEY",
-   "VRGNWTR"
-  ]
- },
- {
-  "id": "windsor",
-  "name": "Windsor Line",
-  "colour": "#6a1b9a",
-  "group": "London & South East",
-  "tiplocs": [
-   "WATRLOO",
-   "RICHMND",
-   "TWCKNHM",
-   "STAINES",
-   "WSORAER"
-  ]
- },
- {
-  "id": "hounslow",
-  "name": "Hounslow Loop",
-  "colour": "#00838f",
-  "group": "London & South East",
-  "tiplocs": [
-   "WATRLOO",
-   "BARNES",
-   "BNTFORD",
-   "HOUNSLW",
-   "FELTHAM"
-  ]
- },
- {
-  "id": "kingston",
-  "name": "Kingston Loop",
-  "colour": "#2e7d32",
-  "group": "London & South East",
-  "tiplocs": [
-   "WATRLOO",
-   "WDON",
-   "KGSTON",
-   "TWCKNHM"
-  ]
- },
- {
-  "id": "shepperton",
-  "name": "Shepperton Branch",
-  "colour": "#8d6e63",
-  "group": "London & South East",
-  "tiplocs": [
-   "TWCKNHM",
-   "STRWBYH",
-   "HAMPTON",
-   "SUNBURY",
-   "SHEPRTN"
-  ]
- },
- {
-  "id": "pompey",
-  "name": "Portsmouth Direct Line",
-  "colour": "#ad1457",
-  "group": "London & South East",
-  "tiplocs": [
-   "WOKI119",
-   "GUILDFD",
-   "HASLEMR",
-   "PTRSFLD",
-   "HAVANT",
-   "CLRNCEP"
-  ]
- },
- {
-  "id": "newguildford",
-  "name": "New Guildford Line",
-  "colour": "#5d4037",
-  "group": "London & South East",
-  "tiplocs": [
-   "SURBITN",
-   "CLYGATE",
-   "OXSHOTT",
-   "EFNGHMJ",
-   "HRSLEY",
-   "GUILDFD"
-  ]
- },
- {
-  "id": "alton",
-  "name": "Alton Line",
-  "colour": "#827717",
-  "group": "London & South East",
-  "tiplocs": [
-   "BRKWOOD",
-   "ALDRSHT",
-   "FARNHAM",
-   "BNTEY",
-   "ALTON"
-  ]
- },
- {
-  "id": "northdowns",
-  "name": "North Downs Line",
-  "colour": "#00695c",
-  "group": "London & South East",
-  "tiplocs": [
-   "RDNGSTN",
-   "WOKNGHM",
-   "GUILDFD",
-   "DORKING",
-   "REIGATE",
-   "REDH487"
-  ]
- },
- {
-  "id": "chatham",
-  "name": "Chatham Main Line",
-  "colour": "#283593",
-  "group": "London & South East",
-  "tiplocs": [
-   "VICTRIC",
-   "BROMLYS",
-   "RCHT",
-   "CHATHAM",
-   "GLNGHMK",
-   "FAVRSHM",
-   "CNTBE",
-   "DOVERP"
-  ]
- },
- {
-  "id": "seml",
-  "name": "South Eastern Main Line",
-  "colour": "#b71c1c",
-  "group": "London & South East",
-  "tiplocs": [
-   "CHRX",
-   "LNDNBDC",
-   "SVNOAKS",
-   "TONBDG",
-   "ASHFKY",
-   "FLKSTNC",
-   "DOVERP"
-  ]
- },
- {
-  "id": "hastings",
-  "name": "Hastings Line",
-  "colour": "#4527a0",
-  "group": "London & South East",
-  "tiplocs": [
-   "TONBDG",
-   "TUNWELL",
-   "WADHRST",
-   "BATTLE",
-   "HASTCHS"
-  ]
- },
- {
-  "id": "eastcoastway",
-  "name": "East Coastway",
-  "colour": "#c2185b",
-  "group": "London & South East",
-  "tiplocs": [
-   "BRGHTN",
-   "LEWES",
-   "POLGATE",
-   "EBOURNE",
-   "BEXHILL",
-   "HASTCHS"
-  ]
- },
- {
-  "id": "westcoastway",
-  "name": "West Coastway",
-  "colour": "#0f7a5a",
-  "group": "London & South East",
-  "tiplocs": [
-   "BRGHTN",
-   "HOVE",
-   "WORTHNG",
-   "BRHM",
-   "CHCHSTR",
-   "HAVANT",
-   "CLRNCEP"
-  ]
- },
- {
-  "id": "arunvalley",
-  "name": "Arun Valley Line",
-  "colour": "#e67e22",
-  "group": "London & South East",
-  "tiplocs": [
-   "HORSHAM",
-   "PULBRO",
-   "ARUNDEL",
-   "BRHM"
-  ]
- },
- {
-  "id": "marshlink",
-  "name": "Marshlink Line",
-  "colour": "#7f8c8d",
-  "group": "London & South East",
-  "tiplocs": [
-   "ASHFKY",
-   "RYEE",
-   "HASTCHS"
-  ]
- },
- {
-  "id": "hs1",
-  "name": "High Speed 1",
-  "colour": "#d32f2f",
-  "group": "London & South East",
-  "tiplocs": [
-   "STPX",
-   "STFORDI",
-   "EBSFLTI",
-   "ASHFKY"
-  ]
- },
- {
-  "id": "thameslink",
-  "name": "Thameslink",
-  "colour": "#1f6fd0",
-  "group": "London & South East",
-  "tiplocs": [
-   "BEDFDM",
-   "LUTON",
-   "STALBCY",
-   "STPX",
-   "BLFR",
-   "ECROYDN",
-   "GTWK",
-   "BRGHTN"
-  ]
- },
- {
-  "id": "hertfordloop",
-  "name": "Hertford Loop",
-  "colour": "#558b2f",
-  "group": "London & South East",
-  "tiplocs": [
-   "FNPK",
-   "GORDONH",
-   "HFDN",
-   "WATONAS",
-   "STEVNGE"
-  ]
- },
- {
-  "id": "waml",
-  "name": "West Anglia Main Line",
-  "colour": "#00897b",
-  "group": "London & South East",
-  "tiplocs": [
-   "LIVST",
-   "TTNHMHL",
-   "BROXBRN",
-   "BSHPSFD",
-   "AUDLEYE",
-   "CAMBDGE"
-  ]
- },
- {
-  "id": "hertfordeast",
-  "name": "Hertford East Branch",
-  "colour": "#9b59b6",
-  "group": "London & South East",
-  "tiplocs": [
-   "BROXBRN",
-   "WARE",
-   "HERTFDE"
-  ]
- },
- {
-  "id": "fenline",
-  "name": "Fen Line",
-  "colour": "#16a085",
-  "group": "London & South East",
-  "tiplocs": [
-   "CAMBDGE",
-   "ELYY",
-   "DOWNHAM",
-   "KLYNN"
-  ]
- },
- {
-  "id": "nll",
-  "name": "North London Line",
-  "colour": "#e65100",
-  "group": "London & South East",
-  "tiplocs": [
-   "RICHMND",
-   "GNRSBRY",
-   "WLSDJHL",
-   "CMDNRD",
-   "HIGHBYA",
-   "STFD"
-  ]
- },
- {
-  "id": "goblin",
-  "name": "Gospel Oak to Barking",
-  "colour": "#ff8f00",
-  "group": "London & South East",
-  "tiplocs": [
-   "GOSPLOK",
-   "WLTHQRD",
-   "BARKING"
-  ]
- },
- {
-  "id": "watforddc",
-  "name": "Watford DC Line",
-  "colour": "#6d4c41",
-  "group": "London & South East",
-  "tiplocs": [
-   "EUSTON",
-   "WLSDJHL",
-   "HROW",
-   "WATFDJ"
-  ]
- },
- {
-  "id": "abbey",
-  "name": "Abbey Line",
-  "colour": "#43a047",
-  "group": "London & South East",
-  "tiplocs": [
-   "WATFDJ",
-   "STALBNA"
-  ]
- },
- {
-  "id": "marstonvale",
-  "name": "Marston Vale Line",
-  "colour": "#795548",
-  "group": "London & South East",
-  "tiplocs": [
-   "BLTCHLY",
-   "WOBURNS",
-   "BEDFDM"
-  ]
- },
- {
-  "id": "aylesbury",
-  "name": "Aylesbury Line",
-  "colour": "#455a64",
-  "group": "London & South East",
-  "tiplocs": [
-   "MARYLBN",
-   "AMERSHM",
-   "AYLSBRY",
-   "AYLSPWY"
-  ]
- },
- {
-  "id": "c2c",
-  "name": "Essex Thameside",
-  "colour": "#8e24aa",
-  "group": "London & South East",
-  "tiplocs": [
-   "FENCHRS",
-   "BARKING",
-   "UPMNSP6",
-   "BASILDN",
-   "STHCENT",
-   "SHBRYNS"
-  ]
- },
- {
-  "id": "cotswold",
-  "name": "Cotswold Line",
-  "colour": "#689f38",
-  "group": "London & South East",
-  "tiplocs": [
-   "OXFD",
-   "CHBURY",
-   "MINMARS",
-   "EVESHAM",
-   "WORCSSH",
-   "GTMLVRN",
-   "HEREFRD"
-  ]
- },
- {
-  "id": "goldenvalley",
-  "name": "Golden Valley Line",
-  "colour": "#fbc02d",
-  "group": "London & South East",
-  "tiplocs": [
-   "SDON",
-   "KEMBLE",
-   "STRUD",
-   "GLOSTER"
-  ]
- },
- {
-  "id": "cherwell",
-  "name": "Oxford to Banbury",
-  "colour": "#5e35b1",
-  "group": "London & South East",
-  "tiplocs": [
-   "DIDCOTP",
-   "OXFD",
-   "BNBR",
-   "LMNGTNS"
-  ]
- },
- {
-  "id": "crosscity",
-  "name": "Cross City Line",
-  "colour": "#c62828",
-  "group": "Midlands & North",
-  "tiplocs": [
-   "LCHTTVL",
-   "SUTCO",
-   "BHAMNWS",
-   "UNVRSYB",
-   "LONB",
-   "RDIT"
-  ]
- },
- {
-  "id": "bhamleeds",
-  "name": "Birmingham to Leeds",
-  "colour": "#1976d2",
-  "group": "Midlands & North",
-  "tiplocs": [
-   "BHAMNWS",
-   "TMWTHLL",
-   "BURTNOT",
-   "DRBY",
-   "CHFD",
-   "SHEFFLD",
-   "WKFLDWG",
-   "LEEDS"
-  ]
- },
- {
-  "id": "chatmoss",
-  "name": "Liverpool to Manchester",
-  "colour": "#00acc1",
-  "group": "Midlands & North",
-  "tiplocs": [
-   "LVRPLSH",
-   "NWTNLW",
-   "MNCROXR",
-   "MNCRPIC"
-  ]
- },
- {
-  "id": "clc",
-  "name": "Cheshire Lines",
-  "colour": "#7cb342",
-  "group": "Midlands & North",
-  "tiplocs": [
-   "LVRPLSH",
-   "WIDNES",
-   "WRGT",
-   "MNCROXR"
-  ]
- },
- {
-  "id": "calder",
-  "name": "Calder Valley Line",
-  "colour": "#f4511e",
-  "group": "Midlands & North",
-  "tiplocs": [
-   "LEEDS",
-   "BRADIN",
-   "HLFX",
-   "HBDNBDG",
-   "RCHDALE",
-   "MNCRVHS"
-  ]
- },
- {
-  "id": "airedale",
-  "name": "Airedale Line",
-  "colour": "#039be5",
-  "group": "Midlands & North",
-  "tiplocs": [
-   "LEEDS",
-   "SHPY",
-   "KEIGHLY",
-   "SKPT"
-  ]
- },
- {
-  "id": "wharfedale",
-  "name": "Wharfedale Line",
-  "colour": "#8e63c8",
-  "group": "Midlands & North",
-  "tiplocs": [
-   "LEEDS",
-   "GUISELY",
-   "ILKLEY"
-  ]
- },
- {
-  "id": "harrogate",
-  "name": "Harrogate Line",
-  "colour": "#00796b",
-  "group": "Midlands & North",
-  "tiplocs": [
-   "LEEDS",
-   "HAGT",
-   "YORK"
-  ]
- },
- {
-  "id": "yorkscarb",
-  "name": "York to Scarborough",
-  "colour": "#546e7a",
-  "group": "Midlands & North",
-  "tiplocs": [
-   "YORK",
-   "MALTON",
-   "SCARBRO"
-  ]
- },
- {
-  "id": "eskvalley",
-  "name": "Esk Valley Line",
-  "colour": "#33691e",
-  "group": "Midlands & North",
-  "tiplocs": [
-   "MDLSBRO",
-   "BTRSBY",
-   "WTBY"
-  ]
- },
- {
-  "id": "durhamcoast",
-  "name": "Durham Coast Line",
-  "colour": "#4e342e",
-  "group": "Midlands & North",
-  "tiplocs": [
-   "NWCSTLE",
-   "SNDRLND",
-   "HRTLEPL",
-   "MDLSBRO"
-  ]
- },
- {
-  "id": "teesvalley",
-  "name": "Tees Valley Line",
-  "colour": "#0277bd",
-  "group": "Midlands & North",
-  "tiplocs": [
-   "DLTN",
-   "MDLSBRO",
-   "SBRN"
-  ]
- },
- {
-  "id": "hull",
-  "name": "Doncaster to Hull",
-  "colour": "#ad1457",
-  "group": "Midlands & North",
-  "tiplocs": [
-   "DONC",
-   "GOOLE",
-   "BROUGH",
-   "HULL"
-  ]
- },
- {
-  "id": "sheflincoln",
-  "name": "Sheffield to Lincoln",
-  "colour": "#5d4037",
-  "group": "Midlands & North",
-  "tiplocs": [
-   "SHEFFLD",
-   "WORKSOP",
-   "RTFD",
-   "LINCLNC"
-  ]
- },
- {
-  "id": "robinhood",
-  "name": "Robin Hood Line",
-  "colour": "#2e7d32",
-  "group": "Midlands & North",
-  "tiplocs": [
-   "NTNG",
-   "MFLDTWN",
-   "WORKSOP"
-  ]
- },
- {
-  "id": "blackpool",
-  "name": "Manchester to Blackpool",
-  "colour": "#d81b60",
-  "group": "Midlands & North",
-  "tiplocs": [
-   "MNCRPIC",
-   "BOLTON",
-   "PRST",
-   "BLCKPLN"
-  ]
- },
- {
-  "id": "windermere",
-  "name": "Windermere Branch",
-  "colour": "#00838f",
-  "group": "Midlands & North",
-  "tiplocs": [
-   "OXENHLM",
-   "KENDAL",
-   "WMER"
-  ]
- },
- {
-  "id": "eastsuffolk",
-  "name": "East Suffolk Line",
-  "colour": "#6d4c41",
-  "group": "East Anglia",
-  "tiplocs": [
-   "IPSWICH",
-   "WODBDGE",
-   "SXMNDHM",
-   "LOWSTFT"
-  ]
- },
- {
-  "id": "wherry",
-  "name": "Wherry Lines",
-  "colour": "#0288d1",
-  "group": "East Anglia",
-  "tiplocs": [
-   "NRCH",
-   "ACLE",
-   "YARMTH"
-  ]
- },
- {
-  "id": "bittern",
-  "name": "Bittern Line",
-  "colour": "#43a047",
-  "group": "East Anglia",
-  "tiplocs": [
-   "NRCH",
-   "NWALSHM",
-   "SHRGHAM"
-  ]
- },
- {
-  "id": "breckland",
-  "name": "Breckland Line",
-  "colour": "#f57c00",
-  "group": "East Anglia",
-  "tiplocs": [
-   "NRCH",
-   "THETFD",
-   "ELYY",
-   "CAMBDGE"
-  ]
- },
- {
-  "id": "ipswcam",
-  "name": "Ipswich to Cambridge",
-  "colour": "#7b1fa2",
-  "group": "East Anglia",
-  "tiplocs": [
-   "IPSWICH",
-   "STWMRKT",
-   "BSTEDMS",
-   "NWMKET",
-   "CAMBDGE"
-  ]
- },
- {
-  "id": "sunshine",
-  "name": "Sunshine Coast Line",
-  "colour": "#fbc02d",
-  "group": "East Anglia",
-  "tiplocs": [
-   "CLCHSTR",
-   "CLACTON"
-  ]
- },
- {
-  "id": "marches",
-  "name": "Marches Line",
-  "colour": "#00695c",
-  "group": "Wales & West",
-  "tiplocs": [
-   "NWPTRTG",
-   "ABRGVNY",
-   "HEREFRD",
-   "CRAVENA",
-   "SHRWBY"
-  ]
- },
- {
-  "id": "rhymney",
-  "name": "Rhymney Line",
-  "colour": "#c62828",
-  "group": "Wales & West",
-  "tiplocs": [
-   "CRDFCEN",
-   "CRPHLY",
-   "BARGOED",
-   "RHYMNEY"
-  ]
- },
- {
-  "id": "treherbert",
-  "name": "Treherbert Line",
-  "colour": "#1565c0",
-  "group": "Wales & West",
-  "tiplocs": [
-   "CRDFCEN",
-   "PTYPRID",
-   "TREORCY",
-   "TREHRBT"
-  ]
- },
- {
-  "id": "merthyr",
-  "name": "Merthyr Line",
-  "colour": "#2e7d32",
-  "group": "Wales & West",
-  "tiplocs": [
-   "CRDFCEN",
-   "PTYPRID",
-   "MERTHYR"
-  ]
- },
- {
-  "id": "aberdare",
-  "name": "Aberdare Line",
-  "colour": "#ef6c00",
-  "group": "Wales & West",
-  "tiplocs": [
-   "PTYPRID",
-   "ABDARE"
-  ]
- },
- {
-  "id": "westwales",
-  "name": "West Wales Line",
-  "colour": "#6a1b9a",
-  "group": "Wales & West",
-  "tiplocs": [
-   "SWANSEA",
-   "LLNLLI",
-   "CMTHN",
-   "WHLAND",
-   "HAVRFDW",
-   "MLFDHVN"
-  ]
- },
- {
-  "id": "pembroke",
-  "name": "Pembroke Dock Line",
-  "colour": "#00897b",
-  "group": "Wales & West",
-  "tiplocs": [
-   "WHLAND",
-   "TENBY",
-   "PEMBRKD"
-  ]
- },
- {
-  "id": "conwyvalley",
-  "name": "Conwy Valley Line",
-  "colour": "#558b2f",
-  "group": "Wales & West",
-  "tiplocs": [
-   "LANDUDJ",
-   "BETSYCD",
-   "BLAENAU"
-  ]
- },
- {
-  "id": "borderlands",
-  "name": "Borderlands Line",
-  "colour": "#5e35b1",
-  "group": "Wales & West",
-  "tiplocs": [
-   "WREXHMC",
-   "BCKY",
-   "BDSTON"
-  ]
- },
- {
-  "id": "severnbeach",
-  "name": "Severn Beach Line",
-  "colour": "#0097a7",
-  "group": "Wales & West",
-  "tiplocs": [
-   "BRSTLTM",
-   "CLFDOWN",
-   "AVONDKJ",
-   "SVRNBCH"
-  ]
- },
- {
-  "id": "wessex",
-  "name": "Heart of Wessex Line",
-  "colour": "#8d6e63",
-  "group": "Wales & West",
-  "tiplocs": [
-   "BRSTLTM",
-   "BATHSPA",
-   "WSTBRYW",
-   "CCARY",
-   "YOVILPM",
-   "DRCHW",
-   "WEYMTH"
-  ]
- },
- {
-  "id": "bristolexeter",
-  "name": "Bristol to Exeter",
-  "colour": "#1e88e5",
-  "group": "Wales & West",
-  "tiplocs": [
-   "BRSTLTM",
-   "WSMARE",
-   "TAUN611",
-   "TIVIPW",
-   "EXETRSD"
-  ]
- },
- {
-  "id": "avocet",
-  "name": "Avocet Line",
-  "colour": "#e53935",
-  "group": "Wales & West",
-  "tiplocs": [
-   "EXETRSD",
-   "EXETERC",
-   "EXMOUTH"
-  ]
- },
- {
-  "id": "tarka",
-  "name": "Tarka Line",
-  "colour": "#43a047",
-  "group": "Wales & West",
-  "tiplocs": [
-   "EXETRSD",
-   "CREDITN",
-   "BRNSTPL"
-  ]
- },
- {
-  "id": "tamar",
-  "name": "Tamar Valley Line",
-  "colour": "#00838f",
-  "group": "Wales & West",
-  "tiplocs": [
-   "PLYMTH",
-   "BEREALS",
-   "GUNISLK"
-  ]
- },
- {
-  "id": "looe",
-  "name": "Looe Valley Line",
-  "colour": "#7cb342",
-  "group": "Wales & West",
-  "tiplocs": [
-   "LISKARD",
-   "LOOE"
-  ]
- },
- {
-  "id": "newquay",
-  "name": "Atlantic Coast Line",
-  "colour": "#fb8c00",
-  "group": "Wales & West",
-  "tiplocs": [
-   "PARR",
-   "NEWQUAY"
-  ]
- },
- {
-  "id": "falmouth",
-  "name": "Maritime Line",
-  "colour": "#00acc1",
-  "group": "Wales & West",
-  "tiplocs": [
-   "TRURO",
-   "PRYN",
-   "FALMTHD"
-  ]
- },
- {
-  "id": "stives",
-  "name": "St Ives Bay Line",
-  "colour": "#d81b60",
-  "group": "Wales & West",
-  "tiplocs": [
-   "STERTH",
-   "CARBISB",
-   "STIVES"
-  ]
- },
- {
   "id": "edinaber",
   "name": "Edinburgh to Aberdeen",
   "colour": "#1565c0",
+  "network": "National Rail",
   "group": "Scotland",
   "tiplocs": [
    "EDINBUR",
@@ -1402,6 +1505,7 @@
   "id": "aberinv",
   "name": "Aberdeen to Inverness",
   "colour": "#2e7d32",
+  "network": "National Rail",
   "group": "Scotland",
   "tiplocs": [
    "ABRDEEN",
@@ -1417,6 +1521,7 @@
   "id": "fife",
   "name": "Fife Circle",
   "colour": "#6a1b9a",
+  "network": "National Rail",
   "group": "Scotland",
   "tiplocs": [
    "EDINBUR",
@@ -1430,6 +1535,7 @@
   "id": "borders",
   "name": "Borders Railway",
   "colour": "#00695c",
+  "network": "National Rail",
   "group": "Scotland",
   "tiplocs": [
    "EDINBUR",
@@ -1442,6 +1548,7 @@
   "id": "northberwick",
   "name": "North Berwick Line",
   "colour": "#ef6c00",
+  "network": "National Rail",
   "group": "Scotland",
   "tiplocs": [
    "EDINBUR",
@@ -1453,6 +1560,7 @@
   "id": "ayrshire",
   "name": "Ayrshire Coast Line",
   "colour": "#c62828",
+  "network": "National Rail",
   "group": "Scotland",
   "tiplocs": [
    "GLGC",
@@ -1465,6 +1573,7 @@
   "id": "inverclyde",
   "name": "Inverclyde Line",
   "colour": "#0277bd",
+  "network": "National Rail",
   "group": "Scotland",
   "tiplocs": [
    "GLGC",
@@ -1478,6 +1587,7 @@
   "id": "stranraer",
   "name": "Stranraer Line",
   "colour": "#5d4037",
+  "network": "National Rail",
   "group": "Scotland",
   "tiplocs": [
    "AYRR",
@@ -1489,6 +1599,7 @@
   "id": "oban",
   "name": "Oban Line",
   "colour": "#00897b",
+  "network": "National Rail",
   "group": "Scotland",
   "tiplocs": [
    "CRNLRCH",
@@ -1500,6 +1611,7 @@
   "id": "shotts",
   "name": "Shotts Line",
   "colour": "#8e24aa",
+  "network": "National Rail",
   "group": "Scotland",
   "tiplocs": [
    "GLGC",

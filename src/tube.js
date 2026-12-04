@@ -73,7 +73,10 @@ class TubeStore {
       id: `tfl-${l.id}`,
       name: l.mode === 'tube' ? `${l.name} line` : l.name,
       colour: l.colour,
-      group: l.mode === 'tube' ? 'London Underground' : 'DLR, Overground & Elizabeth line',
+      network: 'Transport for London',
+      group: l.mode === 'tube' ? 'London Underground'
+        : l.mode === 'overground' ? 'London Overground'
+          : 'Elizabeth line & DLR',
       between: '',
       places: l.places || [],
       stops: (l.places || []).length,

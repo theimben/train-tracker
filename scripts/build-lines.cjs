@@ -154,6 +154,47 @@ const LINES = [
   ['shotts', 'Shotts Line', '#8e24aa', ['Glasgow Central','Shotts','Edinburgh']],
 ];
 
+// Where each line sits in the sidebar. National Rail is grouped by the part
+// of the country a line serves; the long-distance trunk routes get a group of
+// their own because they run through several of those regions. The order of
+// GROUPS is the order they are listed in.
+const GROUPS = [
+  'Intercity main lines',
+  'London: south west & Surrey',
+  'London: Sussex & Thameslink',
+  'London: Kent',
+  'London: north & east',
+  'Thames Valley & Cotswolds',
+  'East Anglia',
+  'South West England',
+  'Wales',
+  'Midlands',
+  'North West',
+  'Yorkshire & North East',
+  'Scotland',
+];
+const GROUP_OF = {};
+const put = (group, ids) => { for (const id of ids) GROUP_OF[id] = group; };
+put('Intercity main lines', ['wcml', 'ecml', 'gwml', 'mml', 'geml', 'swml2', 'xc', 'bhamleeds', 'hs1']);
+put('London: south west & Surrey', ['wloo-rdg', 'chertsey', 'windsor', 'hounslow', 'kingston', 'shepperton',
+  'pompey', 'newguildford', 'alton', 'northdowns']);
+put('London: Sussex & Thameslink', ['bml', 'thameslink', 'eastcoastway', 'westcoastway', 'arunvalley']);
+put('London: Kent', ['chatham', 'seml', 'hastings', 'marshlink']);
+put('London: north & east', ['waml', 'hertfordloop', 'hertfordeast', 'nll', 'goblin',
+  'watforddc', 'abbey', 'c2c', 'sunshine']);
+put('Thames Valley & Cotswolds', ['chiltern', 'aylesbury', 'cotswold', 'goldenvalley', 'cherwell', 'marstonvale']);
+put('East Anglia', ['fenline', 'eastsuffolk', 'wherry', 'bittern', 'breckland', 'ipswcam']);
+put('South West England', ['wofe', 'devon', 'cornish', 'wessex', 'bristolexeter', 'avocet', 'tarka', 'tamar',
+  'looe', 'newquay', 'falmouth', 'stives', 'severnbeach']);
+put('Wales', ['swml', 'nwales', 'cambrian', 'hol', 'marches', 'rhymney', 'treherbert', 'merthyr', 'aberdare',
+  'westwales', 'pembroke', 'conwyvalley', 'borderlands']);
+put('Midlands', ['crosscity', 'robinhood', 'sheflincoln']);
+put('North West', ['chatmoss', 'clc', 'blackpool', 'windermere', 'cumbrian', 'hope', 'tpn']);
+put('Yorkshire & North East', ['settle', 'airedale', 'wharfedale', 'harrogate', 'yorkscarb', 'eskvalley',
+  'durhamcoast', 'teesvalley', 'hull', 'tyne', 'calder']);
+put('Scotland', ['highland', 'whl', 'mallaig', 'farnorth', 'gsw', 'eandg', 'edinaber', 'aberinv', 'fife',
+  'borders', 'northberwick', 'ayrshire', 'inverclyde', 'stranraer', 'oban', 'shotts']);
+
 const locations = loadLocations().tiploc;
 const byName = new Map();
 for (const [tpl, v] of locations) {
@@ -185,8 +226,12 @@ for (const [id, name, colour, stops] of LINES) {
     else { straight++; console.error(`  ${id}: no track route ${tiplocs[i - 1]} -> ${tiplocs[i]}`); }
   }
   console.log(`${id.padEnd(10)} ${String(tiplocs.length).padStart(2)} stops, ${routed} routed, ${straight} straight  ${name}  [${group}]`);
-  out.push({ id, name, colour, group, tiplocs });
+  const finalGroup = GROUP_OF[id] || group;
+  if (!GROUP_OF[id]) console.error(`  ${id}: not in GROUP_OF, left in "${group}"`);
+  out.push({ id, name, colour, network: 'National Rail', group: finalGroup, tiplocs });
 }
+// Listed group by group, in GROUPS order; within a group, as defined.
+out.sort((a, b) => GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group));
 const file = path.join(__dirname, '..', 'data', 'lines.json');
 fs.writeFileSync(file, JSON.stringify(out, null, 1));
 console.log(`\nWrote ${out.length} lines to data/lines.json${problems ? ` (${problems} problems)` : ''}`);
