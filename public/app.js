@@ -896,7 +896,7 @@
       const o = lineObjs.get(id);
       if (!o) continue;
       const op = opForLine(o);
-      if (op && op === entry.data.toc && distanceToLine(o, lat, lon) <= NEAR_KM) return true;
+      if (op && op.has(entry.data.toc) && distanceToLine(o, lat, lon) <= NEAR_KM) return true;
     }
     const m = shownLinesIndex();
     const ca = Math.round(lat / CELL), cb = Math.round(lon / CELL);
@@ -959,9 +959,11 @@
   // operator's trains (and only near the line), so a GWR train sharing the
   // Elizabeth line's tracks out to Reading is not counted as one. The DLR
   // has no trains to claim.
-  const TFL_RAIL_OP = { 'tfl-elizabeth': 'XR', 'tfl-dlr': null };
+  // Darwin gives operators as letters, Train Movements as numbers.
+  const LO = new Set(['LO', '30']), XR = new Set(['XR', '33']), NONE = new Set();
+  const TFL_RAIL_OP = { 'tfl-elizabeth': XR, 'tfl-dlr': NONE, 'tfl-tram': NONE };
   const opForLine = o => {
-    if (o.def.group === 'London Overground') return 'LO';
+    if (o.def.group === 'London Overground') return LO;
     if (o.def.id in TFL_RAIL_OP) return TFL_RAIL_OP[o.def.id];
     return undefined;   // an ordinary National Rail line: any train near it
   };
@@ -977,7 +979,7 @@
         if (own === o.def.id) out.push({ t: entry.data, d: 0 });
         continue;
       }
-      if (op !== undefined && entry.data.toc !== op) continue;
+      if (op !== undefined && !op.has(entry.data.toc)) continue;
       const p = entry.marker.getLatLng();
       const d = distanceToLine(o, p.lat, p.lng);
       if (d <= NEAR_KM) out.push({ t: entry.data, d });

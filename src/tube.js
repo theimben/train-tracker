@@ -24,7 +24,11 @@ const FILE = path.join(__dirname, '..', 'data', 'tube.json');
 // Overground are left out: they are National Rail services, so Darwin
 // already carries them with real delay figures, calling patterns and
 // platforms. All of them still appear as lines on the map.
-const MODES = ['tube', 'dlr', 'tram'];
+const MODES = ['tube', 'dlr', 'tram', 'overground', 'elizabeth-line'];
+// The Overground and Elizabeth line are National Rail services too, so the
+// server shows these only where Darwin and Train Movements are not already
+// placing them (see server.js) - never both.
+const BY_ROUTE = new Set(['tram', 'overground', 'elizabeth-line']);
 const seqUrl = (line, dir) => `https://api.tfl.gov.uk/Line/${line}/Route/Sequence/${dir}`;
 const url = mode => `https://api.tfl.gov.uk/Mode/${mode}/Arrivals?count=-1`;
 const STALE_AFTER_MS = 10 * 60 * 1000;   // predictions stop: assume it has gone
@@ -55,7 +59,7 @@ class TubeStore {
     this.lines = [];
     this.ok = false;
     this.stats = { polls: 0, predictions: 0, failures: 0, unplaced: 0 };
-    this.routes = {};             // line -> [[naptan, ...]], for DLR and trams
+    this.routes = {};             // line -> [[naptan, ...]], for lines placed by route order
     this.stopNames = {};          // naptan -> name
     try {
       const doc = JSON.parse(fs.readFileSync(FILE, 'utf8'));
@@ -235,10 +239,15 @@ class TubeStore {
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         let rows = await r.json();
         if (!Array.isArray(rows)) continue;
-        if (mode === 'dlr' || mode === 'tram') {
-          if (!this.routes[mode]) await this.loadRoutes(mode, log);
-          if (!this.routes[mode]) rows = [];
-          else rows = mode === 'dlr' ? this.inferDlr(rows) : this.locateTrams(rows);
+        if (mode === 'dlr') {
+          if (!this.routes.dlr) await this.loadRoutes('dlr', log);
+          rows = this.routes.dlr ? this.inferDlr(rows) : [];
+        } else if (BY_ROUTE.has(mode)) {
+          // Ids but no location text: needs each line's route order.
+          for (const line of new Set(rows.map(r => r.lineId))) {
+            if (line && !this.routes[line] && !this.routeFailed(line)) await this.loadRoutes(line, log);
+          }
+          rows = this.locateByRoute(rows);
         }
         all.push(...rows);
       } catch (e) {
@@ -278,27 +287,41 @@ class TubeStore {
       if (!routes.length) throw new Error('no routes');
       this.routes[line] = routes;
     } catch (e) {
+      (this.routeFails = this.routeFails || {})[line] = Date.now();
       log.error(`TfL ${line} routes: ${e.message}`);
     }
   }
 
-  // Trams: each has an id, and its nearest prediction is its next stop. The
-  // stop before that, on a route that goes on to its destination, is where
-  // it has come from.
-  locateTrams(rows, now = Date.now()) {
+  // Trams, Overground and Elizabeth line: each train has an id, and its
+  // nearest prediction is its next stop. The stop before that, on a route
+  // that goes on to its destination, is where it has come from.
+  // A line whose routes would not load is tried again after five minutes,
+  // not on every poll.
+  routeFailed(line) {
+    const t = (this.routeFails || {})[line];
+    return t && Date.now() - t < 5 * 60 * 1000;
+  }
+
+  locateByRoute(rows, now = Date.now()) {
     const best = new Map();
     for (const r of rows) {
       const vid = String(r.vehicleId || '').trim();
-      if (!vid) continue;
+      if (!vid || !this.routes[r.lineId]) continue;
       const secs = (Date.parse(r.expectedArrival) - now) / 1000;
       if (!Number.isFinite(secs) || secs < -30 || secs > 3600) continue;
-      const cur = best.get(vid);
-      if (!cur || secs < cur._secs) best.set(vid, { ...r, _secs: secs });
+      const k = `${r.lineId}|${vid}`;
+      const cur = best.get(k);
+      if (!cur || secs < cur._secs) best.set(k, { ...r, _secs: secs });
     }
     const out = [];
     for (const r of best.values()) {
+      // Overground and Elizabeth line ids are services, not trains, and a
+      // service is listed before it starts. A running train is never long
+      // from its next stop, so one whose next stop is further off has not
+      // started yet. Tram ids are the trams themselves.
+      if (r.lineId !== 'tram' && r._secs > 420) continue;
       let prev = null;
-      for (const ids of this.routes.tram) {
+      for (const ids of this.routes[r.lineId]) {
         const i = ids.indexOf(r.naptanId);
         if (i < 1) continue;
         const d = r.destinationNaptanId ? ids.indexOf(r.destinationNaptanId) : -1;

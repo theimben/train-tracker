@@ -170,11 +170,35 @@ function mergedTrains() {
       out.set(s.id, s);
     }
   }
-  // Nothing to de-duplicate against: the Underground is its own network and
-  // appears in neither of the other two feeds.
-  if (stores.tube) for (const s of stores.tube.snapshot()) out.set(s.id, s);
+  // The Underground, DLR and trams are in neither of the other feeds. The
+  // Overground and Elizabeth line are in all three, so for each one use
+  // whichever source is placing the trains: Darwin and Train Movements when
+  // they have most of them (they carry real delays and calling patterns),
+  // otherwise TfL. Never both, or every train would be drawn twice.
+  if (stores.tube) {
+    const tfl = stores.tube.snapshot();
+    for (const g of TFL_RAIL) {
+      const fromTfl = tfl.filter(s => g.lines.has(s.toc)).length;
+      let fromFeeds = 0;
+      for (const s of out.values()) if (g.codes.has(s.toc)) fromFeeds++;
+      g.use = fromTfl && fromFeeds < fromTfl * 0.6 ? 'tfl' : 'feeds';
+      g.counts = { feeds: fromFeeds, tfl: fromTfl };
+      if (g.use === 'tfl') for (const [id, s] of out) if (g.codes.has(s.toc)) out.delete(id);
+    }
+    for (const s of tfl) {
+      const g = TFL_RAIL.find(x => x.lines.has(s.toc));
+      if (g && g.use !== 'tfl') continue;
+      out.set(s.id, s);
+    }
+  }
   return out;
 }
+// Operator codes: Darwin's letters and Train Movements' numbers.
+const TFL_RAIL = [
+  { name: 'London Overground', codes: new Set(['LO', '30']),
+    lines: new Set(['liberty', 'lioness', 'mildmay', 'suffragette', 'weaver', 'windrush']) },
+  { name: 'Elizabeth line', codes: new Set(['XR', '33']), lines: new Set(['elizabeth']) },
+];
 
 function mergedSummary() {
   const out = { running: 0, onMap: 0, messages: 0, unknownLocations: 0, cats: {}, feeds: {} };
@@ -264,7 +288,7 @@ const server = http.createServer((req, res) => {
       };
     }
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ feed: FEED, feeds: FEEDS, merged: mergedSummary(), perFeed: per,
+    return res.end(JSON.stringify({ feed: FEED, feeds: FEEDS, merged: mergedSummary(), perFeed: per, tflRail: TFL_RAIL.map(g => ({ name: g.name, using: g.use || null, counts: g.counts || null })),
       wikipediaTitlesNotFound: wikiMisses() }, null, 2));
   }
   // Everything known about one train, fetched when the panel opens it. Kept
