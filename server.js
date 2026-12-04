@@ -208,6 +208,11 @@ function getLines() {
 // ---------- http ----------
 const PUBLIC = path.join(__dirname, 'public');
 const LEAFLET = path.join(__dirname, 'node_modules', 'leaflet', 'dist');
+// The background map is drawn by MapLibre from vector data, so individual
+// layers - the railways - can be switched off. Both served from node_modules
+// like Leaflet, rather than from a CDN.
+const MAPLIBRE = path.join(__dirname, 'node_modules', 'maplibre-gl', 'dist');
+const MAPLIBRE_LEAFLET = path.join(__dirname, 'node_modules', '@maplibre', 'maplibre-gl-leaflet');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json' };
 
 // Served with an ETag and no-cache, so the browser always asks whether its
@@ -299,6 +304,12 @@ const server = http.createServer((req, res) => {
   if (p === '/api/status') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify({ mode: DEMO ? 'demo' : 'live', feed: FEED, feeds: FEEDS, speed: SPEED, ...mergedSummary() }));
+  }
+  if (p === '/maplibre/maplibre-gl.js' || p === '/maplibre/maplibre-gl.css') {
+    return serveFile(res, path.join(MAPLIBRE, p.slice('/maplibre/'.length)), req);
+  }
+  if (p === '/maplibre/leaflet-maplibre-gl.js') {
+    return serveFile(res, path.join(MAPLIBRE_LEAFLET, 'leaflet-maplibre-gl.js'), req);
   }
   if (p.startsWith('/leaflet/')) {
     const f = path.normalize(path.join(LEAFLET, p.slice('/leaflet/'.length)));

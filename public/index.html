@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>UK Train Tracker</title>
   <link rel="stylesheet" href="/leaflet/leaflet.css">
+  <link rel="stylesheet" href="/maplibre/maplibre-gl.css">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -69,12 +70,15 @@
         <option value="none">No background</option>
       </select>
       <div class="chips">
+        <label class="chip"><input type="checkbox" id="baserail"> Railways on the background</label>
         <label class="chip"><input type="checkbox" id="railmap"> Railway overlay (every line)</label>
       </div>
     </div>
   </div>
 
   <script src="/leaflet/leaflet.js"></script>
+  <script src="/maplibre/maplibre-gl.js"></script>
+  <script src="/maplibre/leaflet-maplibre-gl.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

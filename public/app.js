@@ -16,15 +16,22 @@
   // Overground are; zoom out for the rest of the country.
   map.fitBounds([[51.40, -0.42], [51.62, 0.12]], { paddingTopLeft: [320, 0] });
 
-  // Standard OpenStreetMap tiles: no API key needed. (CARTO's basemaps now
-  // require one and serve an "API KEY REQUIRED" image without it.) OSM draws
-  // trunk and primary roads in orange, which at country zoom is louder than
-  // anything on rails, so the background is muted by default and can be
-  // turned down further or off entirely.
-  const baseLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 19, className: 'base-tiles',
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-  }).addTo(map);
+  // The background. OpenStreetMap's standard tiles are pictures with every
+  // railway drawn into them, which cannot be taken out - so the background
+  // is drawn instead by MapLibre from OpenFreeMap's vector data (free, no
+  // key, OpenStreetMap underneath), where the railway layers can be switched
+  // off and the only lines on the map are ours. The plain picture tiles stay
+  // as a fallback for a browser that cannot draw vector maps.
+  const OSM_ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+  const rasterLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19, className: 'base-tiles', attribution: OSM_ATTR,
+  });
+  const VECTOR_STYLE = {
+    muted: 'https://tiles.openfreemap.org/styles/positron',
+    full: 'https://tiles.openfreemap.org/styles/liberty',
+  };
+  const VECTOR_ATTR = '<a href="https://openfreemap.org">OpenFreeMap</a> &copy; '
+    + '<a href="https://www.openmaptiles.org/">OpenMapTiles</a> ' + OSM_ATTR;
 
   const railLayer = L.tileLayer('https://{s}.tiles.openrailwaymap.org/standard/{z}/{x}/{y}.png', {
     maxZoom: 19, subdomains: 'abc', opacity: 0.75,
@@ -1184,15 +1191,67 @@
 // lines nobody has ticked - so it is off unless asked for: the lines on the
 // map should be the ones ticked in the list. v2 so the new default applies.
   const MAP_KEY = 'traintracker.basemap', RAIL_KEY = 'traintracker.railmap.v2';
+  let vectorLayer = null, vectorMode = null, vectorFailed = false, baseRailOn = false;
+
+  // A layer is railway if its name says so, or if it draws the "rail" or
+  // "transit" class of OpenMapTiles' transportation data. Station names stay:
+  // they are what makes the map readable.
+  function isRailLayer(l) {
+    if (l.type === 'symbol') return false;
+    if (/rail|transit/i.test(l.id)) return true;
+    const sl = l['source-layer'];
+    return (sl === 'transportation' || sl === 'transportation_name')
+      && /"(rail|transit)"/.test(JSON.stringify(l.filter || ''));
+  }
+  function applyBaseRail() {
+    const ml = vectorLayer && vectorLayer.getMaplibreMap && vectorLayer.getMaplibreMap();
+    if (!ml || !ml.isStyleLoaded()) return;
+    for (const l of ml.getStyle().layers) {
+      if (isRailLayer(l)) ml.setLayoutProperty(l.id, 'visibility', baseRailOn ? 'visible' : 'none');
+    }
+  }
+
+  function useRaster(mode) {
+    if (vectorLayer && map.hasLayer(vectorLayer)) map.removeLayer(vectorLayer);
+    if (!map.hasLayer(rasterLayer)) rasterLayer.addTo(map);
+    const el = rasterLayer.getContainer();
+    if (el) el.classList.toggle('muted', mode === 'muted');
+    const box = $('baserail');
+    box.disabled = true;
+    box.closest('.chip').title = 'This browser cannot draw the vector background, so its railways cannot be hidden';
+  }
+
   function applyBasemap(mode) {
     if (mode === 'none') {
-      if (map.hasLayer(baseLayer)) map.removeLayer(baseLayer);
+      if (map.hasLayer(rasterLayer)) map.removeLayer(rasterLayer);
+      if (vectorLayer && map.hasLayer(vectorLayer)) map.removeLayer(vectorLayer);
       return;
     }
-    if (!map.hasLayer(baseLayer)) baseLayer.addTo(map);
-    // Re-adding builds a fresh container, so the class goes on afterwards.
-    const el = baseLayer.getContainer();
-    if (el) el.classList.toggle('muted', mode === 'muted');
+    if (vectorFailed || typeof L.maplibreGL !== 'function') return useRaster(mode);
+    if (map.hasLayer(rasterLayer)) map.removeLayer(rasterLayer);
+    if (vectorLayer && vectorMode === mode) {
+      if (!map.hasLayer(vectorLayer)) vectorLayer.addTo(map);
+      return;
+    }
+    if (vectorLayer && map.hasLayer(vectorLayer)) map.removeLayer(vectorLayer);
+    try {
+      vectorLayer = L.maplibreGL({ style: VECTOR_STYLE[mode] || VECTOR_STYLE.muted, attribution: VECTOR_ATTR });
+      vectorMode = mode;
+      vectorLayer.addTo(map);
+      const ml = vectorLayer.getMaplibreMap();
+      // If the vector map has not come up within ten seconds - no WebGL,
+      // OpenFreeMap down, a network that blocks it - fall back to pictures.
+      const giveUp = setTimeout(() => { vectorFailed = true; useRaster(mode); }, 10000);
+      ml.on('style.load', () => { clearTimeout(giveUp); applyBaseRail(); });
+      ml.on('error', e => {
+        if (!ml.isStyleLoaded() && e && e.error && /style/i.test(String(e.error.message || ''))) {
+          clearTimeout(giveUp); vectorFailed = true; useRaster(mode);
+        }
+      });
+    } catch {
+      vectorFailed = true;
+      useRaster(mode);
+    }
   }
   function applyRail(on) {
     if (on && !map.hasLayer(railLayer)) railLayer.addTo(map);
@@ -1210,6 +1269,16 @@
   $('basemap').addEventListener('change', e => {
     applyBasemap(e.target.value);
     try { localStorage.setItem(MAP_KEY, e.target.value); } catch { /* fine */ }
+  });
+  // Railways drawn into the background map itself: off, so the lines on the
+  // map are only ours; back on from the key.
+  const BASERAIL_KEY = 'traintracker.baserail';
+  try { baseRailOn = localStorage.getItem(BASERAIL_KEY) === 'on'; } catch { /* fine */ }
+  $('baserail').checked = baseRailOn;
+  $('baserail').addEventListener('change', e => {
+    baseRailOn = e.target.checked;
+    applyBaseRail();
+    try { localStorage.setItem(BASERAIL_KEY, baseRailOn ? 'on' : 'off'); } catch { /* fine */ }
   });
   $('railmap').addEventListener('change', e => {
     applyRail(e.target.checked);
