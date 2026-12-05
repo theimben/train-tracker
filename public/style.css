@@ -582,3 +582,10 @@ svg.crowd { display: block; margin: 6px 0 2px; }
 .st-inc { padding: 9px 12px; border-radius: 10px; background: #2a2622; border-left: 3px solid #f18a59; }
 .st-inc b { display: block; font-size: 13px; font-weight: 600; }
 .st-inc span { font-size: 12px; color: var(--st-ink2); }
+
+/* People on a train on this stretch, hour by hour (TfL NUMBAT). */
+.hourbars { display: flex; align-items: flex-end; gap: 2px; height: 56px; margin-top: 10px;
+  border-bottom: 1px solid var(--line, rgba(127,127,127,.35)); }
+.hourbars .hb { flex: 1; border-radius: 3px 3px 0 0; min-width: 0; }
+.hourbars .hb.now { outline: 2px solid var(--fg, #222); outline-offset: 1px; }
+.hourbars-axis { display: flex; justify-content: space-between; font-size: 11px; opacity: .7; margin-top: 3px; }

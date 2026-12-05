@@ -34,6 +34,8 @@ const crypto = require('crypto');
 const { TrackNetwork } = require('./src/track');
 const { Lines } = require('./src/lines');
 const { TubeStore } = require('./src/tube');
+const { NumbatLinks } = require('./src/numbat-links');
+const numbatLinks = new NumbatLinks();   // TfL's typical people per train, by link
 const { lineInfo, wikiMisses } = require('./src/line-info');
 
 try { process.loadEnvFile(path.join(__dirname, '.env')); } catch { /* no .env – fine in demo mode */ }
@@ -206,7 +208,7 @@ function refreshTypical() {
 // all. Off in demo mode, and with TUBE=off.
 const TUBE_MS = 30000;
 if (!DEMO && (process.env.TUBE || '').toLowerCase() !== 'off') {
-  const tube = new TubeStore({ tag: 'U', src: 'tube' });
+  const tube = new TubeStore({ tag: 'U', src: 'tube', links: numbatLinks });
   if (tube.ok) {
     stores.tube = tube;
     log.info(`Loaded ${tube.lines.length} TfL lines and ${tube.byName.size} stations`);
@@ -310,6 +312,13 @@ function mergedTrains() {
       if (g && g.use !== 'tfl') continue;
       out.set(s.id, s);
     }
+  }
+  // Overground and Elizabeth line trains from the National Rail feeds: where
+  // the operator gives no figure, use TfL's typical one for the link.
+  for (const s of out.values()) {
+    if (!s.to || Number.isFinite(s.load) || (s.loadTyp && s.loadTyp.src !== 'numbat')) continue;
+    const g = TFL_RAIL.find(x => x.codes.has(s.toc));
+    if (g && s.from) s.loadTyp = numbatLinks.atAny(g.lines, s.from.n, s.to.n);
   }
   return out;
 }

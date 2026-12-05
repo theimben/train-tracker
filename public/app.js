@@ -516,6 +516,8 @@
         <span class="pill" style="--c:${punctualityColour(t)}">${esc(statusText(t))}</span>
         <span class="pill ghost">${esc(catName)}</span>
         ${busyLevel(t.load) ? `<span class="pill busy" style="--c:${busyLevel(t.load).c}">${esc(busyLevel(t.load).name)} · ${t.load}% full</span>`
+          : t.loadTyp && t.loadTyp.src === 'numbat' && busyLevel(t.loadTyp.pct) ? `<span class="pill busy" style="--c:${busyLevel(t.loadTyp.pct).c}"
+            title="TfL's typical figure for a train between ${esc(t.loadTyp.from)} and ${esc(t.loadTyp.to)} at this hour on ${esc(t.loadTyp.day)}. Not a live figure.">Usually ${esc(busyLevel(t.loadTyp.pct).name.toLowerCase())} · ~${t.loadTyp.people.toLocaleString()} aboard</span>`
           : t.loadTyp && busyLevel(t.loadTyp.pct) ? `<span class="pill busy" style="--c:${busyLevel(t.loadTyp.pct).c}"
             title="The operator's average for this train leaving its last stop on this weekday${t.loadTyp.n ? `, from ${t.loadTyp.n} count${t.loadTyp.n === 1 ? '' : 's'}` : ''}. Not a live figure.">Usually ${esc(busyLevel(t.loadTyp.pct).name.toLowerCase())} · ${t.loadTyp.pct}% of seats</span>` : ''}
         ${d && d.cancelled ? '<span class="pill" style="--c:var(--late3)">Cancelled</span>' : ''}
@@ -582,7 +584,28 @@
 
     // How busy: live figures where the operator sends them through Darwin,
     // otherwise the operator's typical figure for each stop.
-    if (t.cat === 'passenger' && t.src !== 'tube') {
+    if (t.cat === 'passenger' && t.loadTyp && t.loadTyp.src === 'numbat') {
+      // TfL's NUMBAT counts: typical people on a train on this stretch.
+      const n = t.loadTyp;
+      const lv = busyLevel(n.pct);
+      const seatsNote = n.seats
+        ? (n.people > n.seats ? ` That's more than the ${n.seats.toLocaleString()} or so seats, so people are usually standing.`
+          : ` There are roughly ${n.seats.toLocaleString()} seats.`) : '';
+      html += `<h3>How busy</h3><p class="d-sub">Usually <b>${esc(lv ? lv.name.toLowerCase() : 'unknown')}</b> here:
+        about <b>${n.people.toLocaleString()}</b> people on a train between ${esc(n.from)} and ${esc(n.to)} at this time on ${esc(n.day)}.${seatsNote}</p>`;
+      const v = d && Array.isArray(d.loadDay) ? d.loadDay : null;
+      if (v && n.seats) {
+        const hours = Array.from({ length: 24 }, (_, i) => (i + 5) % 24);
+        const max = Math.max(1, ...hours.map(h => v[h] || 0));
+        html += `<div class="hourbars" role="img" aria-label="People on a train on this stretch through the day">` + hours.map(h => {
+          const p = v[h];
+          const c = Number.isFinite(p) ? (busyLevel(Math.round((p / n.seats) * 100)) || {}).c : null;
+          return `<span class="hb${h === n.hour ? ' now' : ''}" title="${String(h).padStart(2, '0')}:00 · ${Number.isFinite(p) ? `about ${p.toLocaleString()} people` : 'no trains'}"
+            style="height:${Number.isFinite(p) ? Math.max(4, Math.round((p / max) * 100)) : 0}%;background:${c || 'transparent'}"></span>`;
+        }).join('') + `</div><div class="hourbars-axis"><span>05:00</span><span>12:00</span><span>18:00</span><span>00:00</span><span>04:00</span></div>`;
+      }
+      html += `<p class="d-note">TfL's NUMBAT counts for a typical ${esc(n.day.replace(/^an? /, ''))} in autumn 2025. Not live.</p>`;
+    } else if (t.cat === 'passenger' && t.src !== 'tube') {
       const live = d && d.loading;
       const typ = d && d.calls ? d.calls.filter(c => c.loadTyp && !c.passing) : [];
       const bar = (label, pct, cls = '', note = '') => {
@@ -612,7 +635,8 @@
       if (!live && !typ.length && !t.loadTyp) {
         html += `<p class="d-sub">No passenger figures are published for this train. Live figures come
           through Darwin from a few operators (mainly Southern, Thameslink, Great Northern, Southeastern
-          and the Elizabeth line); typical figures from operators' own files (South Western Railway so far).</p>`;
+          and the Elizabeth line); typical figures from operators' own files (South Western Railway so far)
+          and, for TfL lines, from TfL's own counts.</p>`;
       }
     }
 

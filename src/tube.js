@@ -51,9 +51,10 @@ const display = s => String(s || '')
   .trim();
 
 class TubeStore {
-  constructor({ tag = 'U', src = 'tube' } = {}) {
+  constructor({ tag = 'U', src = 'tube', links = null } = {}) {
     this.tag = tag;
     this.src = src;
+    this.links = links;           // NumbatLinks: typical people on board per link
     this.trains = new Map();      // lineId|vehicleId -> state
     this.byName = new Map();      // normalised station name -> { name, lat, lon }
     this.lines = [];
@@ -474,13 +475,19 @@ class TubeStore {
       const legId = `${fromPlace ? fromPlace.name : '?'}>${toPlace ? toPlace.name : '?'}`;
       let dep = now;
       if (prev && prev.legId === legId && prev.dep) dep = prev.dep;   // same leg: keep it moving
+      // The station before this one, so a train standing at a platform can
+      // still be matched to the link it has just run along.
+      const herePlace = standing || !fromPlace ? (toPlace || fromPlace) : fromPlace;
+      let prevName = prev ? prev.prevName : null;
+      if (prev && prev.from && herePlace && prev.from.name !== herePlace.name) prevName = prev.from.name;
 
       const t = {
         key,
         line: r.lineId,
         vehicle: String(r.vehicleId),
-        from: standing || !fromPlace ? (toPlace || fromPlace) : fromPlace,
+        from: herePlace,
         to: standing || !fromPlace ? null : toPlace,
+        prevName,
         dest: r.destinationName || r.towards || '',
         towards: r.towards || '',
         plat: r.platformName || '',
@@ -503,6 +510,15 @@ class TubeStore {
       }
       this.trains.set(key, t);
     }
+  }
+
+  // Typical people on board from TfL's NUMBAT counts: the link the train is
+  // running along, or the one it has just arrived by.
+  typical(t, now = Date.now()) {
+    if (!this.links || !t.from) return null;
+    return t.to
+      ? this.links.at(t.line, t.from.name, t.to.name, now)
+      : t.prevName ? this.links.at(t.line, t.prevName, t.from.name, now) : null;
   }
 
   payload(t) {
@@ -539,6 +555,7 @@ class TubeStore {
       where: t.where,
       dest: t.dest,
       next: t.next,
+      loadTyp: this.typical(t),
     };
     t.dirty = false;
     return t._ser;
@@ -581,6 +598,11 @@ class TubeStore {
       eta: t.eta,
       lastSeen: t.lastSeen,
       calls: [],
+      loadTyp: this.typical(t),
+      loadDay: (() => {
+        const typ = this.typical(t);
+        return typ && this.links ? this.links.day(t.line, typ.from, typ.to) : null;
+      })(),
     };
   }
 
