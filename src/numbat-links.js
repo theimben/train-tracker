@@ -15,7 +15,7 @@ const SEATS = {
   bakerloo: 268, central: 272, victoria: 252, jubilee: 234, northern: 200,
   piccadilly: 228, 'waterloo-city': 136,
   district: 306, circle: 256, 'hammersmith-city': 256, metropolitan: 306,
-  dlr: 210, elizabeth: 450, tram: 70,
+  dlr: 210, elizabeth: 450,
   liberty: 190, lioness: 190, mildmay: 190, suffragette: 190, weaver: 190, windrush: 190,
 };
 
@@ -34,7 +34,10 @@ const key = s => String(s || '')
   .replace(/\s+(?:Tram Stop|Station)$/i, '')
   .replace(/Heathrow Airport/i, 'Heathrow')
   .replace(/Terminals 123/i, 'Terminals 2 3')
-  .replace(/^Bank and Monument$/i, 'Bank')
+  .replace(/^(?:Bank and Monument|Monument)$/i, 'Bank')   // one station in NUMBAT
+  .replace(/\s+(?:Crossrail|DC)$/i, '')   // Darwin's "Farringdon Crossrail", "Bushey Dc"
+  .replace(/\s+St$/i, ' Street')          // "Liverpool St"
+
   .replace(/^London\s+/i, '')          // Darwin's "London Liverpool Street"
 
   .replace(/\s+International$/i, '')

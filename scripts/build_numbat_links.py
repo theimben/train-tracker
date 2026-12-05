@@ -21,7 +21,8 @@ LINES = {
     "Metropolitan": ["metropolitan"], "Northern": ["northern"],
     "Piccadilly": ["piccadilly"], "Victoria": ["victoria"],
     "Waterloo & City": ["waterloo-city"], "DLR": ["dlr"],
-    "Elizabeth Line": ["elizabeth"], "London Trams": ["tram"],
+    # London Trams are in the files too, but every figure for them is zero.
+    "Elizabeth Line": ["elizabeth"],
     "LO Liberty": ["liberty"], "LO Lioness": ["lioness"], "LO Mildmay": ["mildmay"],
     "LO Suffragette": ["suffragette"], "LO Weaver": ["weaver"], "LO Windrush": ["windrush"],
 }
