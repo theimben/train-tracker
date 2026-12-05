@@ -22,6 +22,7 @@ const { loadLocations, loadTocNames, loadDarwinTocNames } = require('./src/locat
 const { Stats } = require('./src/stats');
 const { TypicalLoading } = require('./src/loading');
 const { Reasons } = require('./src/reasons');
+const { Extras } = require('./src/extras');
 const crypto = require('crypto');
 const { TrackNetwork } = require('./src/track');
 const { Lines } = require('./src/lines');
@@ -109,6 +110,10 @@ if (DEMO) {
       : new TrainStore({ locations: places, tocNames: loadTocNames(), track, tag: 'T', src: 'trust' });
   }
 }
+// The extra data products (consist, TD, RTPPM, Knowledgebase, TSR).
+const extras = new Extras({ log });
+if (!DEMO) extras.start();
+
 // Wording for Darwin's delay and cancellation reason codes.
 const reasons = new Reasons({ log });
 
@@ -343,7 +348,7 @@ const server = http.createServer((req, res) => {
       };
     }
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ feed: FEED, feeds: FEEDS, merged: mergedSummary(), perFeed: per, typicalLoading: { files: typical.summary(), onMap: (() => { let live = 0, typ = 0; for (const t of lastSent.values()) { if (Number.isFinite(t.load)) live++; else if (t.loadTyp) typ++; } return { live, typical: typ }; })() }, tflRail: TFL_RAIL.map(g => ({ name: g.name, using: g.use || null, counts: g.counts || null })),
+    return res.end(JSON.stringify({ feed: FEED, feeds: FEEDS, merged: mergedSummary(), perFeed: per, extras: extras.summary(), typicalLoading: { files: typical.summary(), onMap: (() => { let live = 0, typ = 0; for (const t of lastSent.values()) { if (Number.isFinite(t.load)) live++; else if (t.loadTyp) typ++; } return { live, typical: typ }; })() }, tflRail: TFL_RAIL.map(g => ({ name: g.name, using: g.use || null, counts: g.counts || null })),
       wikipediaTitlesNotFound: wikiMisses() }, null, 2));
   }
   // Everything known about one train, fetched when the panel opens it. Kept
@@ -385,6 +390,18 @@ const server = http.createServer((req, res) => {
   if (p === '/api/snapshot') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify({ ...hello(), trains: [...lastSent.values()], summary: mergedSummary() }));
+  }
+  // Raw samples from the extra feeds, to check their format (admin only).
+  if (p === '/api/admin/sample') {
+    const want = process.env.ADMIN_TOKEN || '';
+    const got = String(req.headers['x-admin-token'] || '');
+    if (!(want.length >= 16 && got.length === want.length && crypto.timingSafeEqual(Buffer.from(got), Buffer.from(want)))) {
+      res.writeHead(403, { 'Content-Type': 'application/json' });
+      return res.end('{"error":"Wrong admin token"}');
+    }
+    const out = extras.sample(String(url.searchParams.get('feed') || ''));
+    res.writeHead(out ? 200 : 404, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify(out || { error: 'No such feed' }));
   }
   // Uploading an operator's passenger loading file. Needs ADMIN_TOKEN, set
   // in the server's environment; without it uploads are switched off.
