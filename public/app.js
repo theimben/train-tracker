@@ -602,7 +602,7 @@
           const c = Number.isFinite(p) ? (busyLevel(Math.round((p / n.seats) * 100)) || {}).c : null;
           return `<span class="hb${h === n.hour ? ' now' : ''}" title="${String(h).padStart(2, '0')}:00 · ${Number.isFinite(p) ? `about ${p.toLocaleString()} people` : 'no trains'}"
             style="height:${Number.isFinite(p) ? Math.max(4, Math.round((p / max) * 100)) : 0}%;background:${c || 'transparent'}"></span>`;
-        }).join('') + `</div><div class="hourbars-axis"><span>05:00</span><span>12:00</span><span>18:00</span><span>00:00</span><span>04:00</span></div>`;
+        }).join('') + `</div><div class="hourbars-axis">` + [5, 12, 18, 0].map(h => `<span style="left:${(((h - 5 + 24) % 24) / 24) * 100}%">${String(h).padStart(2, '0')}:00</span>`).join('') + '</div>';
       }
       html += `<p class="d-note">TfL's NUMBAT counts for a typical ${esc(n.day.replace(/^an? /, ''))} in autumn 2025. Not live.</p>`;
     } else if (t.cat === 'passenger' && t.src !== 'tube') {

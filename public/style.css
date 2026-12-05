@@ -588,4 +588,5 @@ svg.crowd { display: block; margin: 6px 0 2px; }
   border-bottom: 1px solid var(--line, rgba(127,127,127,.35)); }
 .hourbars .hb { flex: 1; border-radius: 3px 3px 0 0; min-width: 0; }
 .hourbars .hb.now { outline: 2px solid var(--fg, #222); outline-offset: 1px; }
-.hourbars-axis { display: flex; justify-content: space-between; font-size: 11px; opacity: .7; margin-top: 3px; }
+.hourbars-axis { position: relative; height: 14px; font-size: 11px; opacity: .7; margin-top: 3px; }
+.hourbars-axis span { position: absolute; top: 0; }
