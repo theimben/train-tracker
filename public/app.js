@@ -1195,7 +1195,10 @@
     const x = i => (i / (pts.length - 1)) * W, y = v => H - 4 - (v / max) * (H - 10);
     const area = `M0,${H - 4}` + pts.map((v, i) => `L${x(i).toFixed(1)},${y(v).toFixed(1)}`).join('') + `L${W},${H - 4}Z`;
     const nx = slot >= from ? x(slot - from) : null;
-    const lv = c.live ? busyLevel(c.live.pct) : null;
+    // Stations are quiet or busy, not short of seats.
+    const STN = ['Quiet', 'Fairly busy', 'Busy', 'Very busy'];
+    const lv0 = c.live ? busyLevel(c.live.pct) : null;
+    const lv = lv0 ? { ...lv0, name: STN[BUSY.indexOf(lv0)] } : null;
     let verdict = '';
     if (c.live && c.usualNow != null) {
       const diff = c.live.pct - c.usualNow;

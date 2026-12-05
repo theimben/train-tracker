@@ -37,7 +37,8 @@
     for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= v) return m * p;
     return 10 * p;
   };
-  const compact = n => (Math.abs(n) >= 10000 ? `${Math.round(n / 1000)}K` : num(Math.round(n)));
+  const compact = n => (Math.abs(n) >= 1e6 ? `${(n / 1e6).toFixed(1)}m`
+    : Math.abs(n) >= 10000 ? `${Math.round(n / 1000)}k` : num(Math.round(n)));
 
   // One tooltip, shared.
   const tip = document.createElement('div');
@@ -245,11 +246,11 @@
   }
 
   // Columns by hour of the day.
-  function columnChart(host, { values, fmt, color, label, ticks }) {
+  function columnChart(host, { values, fmt, color, label, ticks, minTop = 1 }) {
     const W = Math.max(280, host.clientWidth), H = 170;
     const m = { l: 34, r: 8, t: 14, b: 22 };
     const pw = W - m.l - m.r, ph = H - m.t - m.b;
-    const top = niceMax(Math.max(...values.map(v => v ?? 0), 1));
+    const top = niceMax(Math.max(...values.map(v => v ?? 0), minTop));
     const root = svg('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, class: 'st-svg' });
     for (let i = 0; i <= 2; i++) {
       const v = (top * i) / 2, yy = m.t + ph - (v / top) * ph;
@@ -581,14 +582,14 @@
     if (days.length) {
       const lab = i => { const dt = new Date(`${days[i].day}T12:00:00Z`); return days.length <= 7 || i % 2 === 0 ? dt.toLocaleDateString('en-GB', { weekday: 'short' }).slice(0, 2) + dt.getUTCDate() : null; };
       grid.appendChild(card('Disruption by day', 'Minutes below good service each day',
-        host => columnChart(host, { values: days.map(x => x.badMin ?? 0), fmt: v => `${Math.round(v)}`, color: C.orange, ticks: lab, label: i => `min below good service on ${days[i].day}` }),
+        host => columnChart(host, { values: days.map(x => x.badMin ?? 0), minTop: 60, fmt: v => `${Math.round(v)}`, color: C.orange, ticks: lab, label: i => `min below good service on ${days[i].day}` }),
         { head: ['Day', 'Minutes'], rows: days.map(x => [x.day, x.badMin ?? 0]) }));
       grid.appendChild(card('Trains by day', 'Average number running',
         host => columnChart(host, { values: days.map(x => x.trains), fmt: v => `${Math.round(v)}`, color: colour === '#000000' ? '#9c9c9c' : colour, ticks: lab, label: i => `trains on average on ${days[i].day} (peak ${days[i].peak ?? '–'})` }),
         { head: ['Day', 'Average', 'Most at once'], rows: days.map(x => [x.day, x.trains ?? '–', x.peak ?? '–']) }));
       if (days.some(x => x.onTime != null)) {
         grid.appendChild(card('Punctuality by day', `Average share within ${data.onTimeMinutes} minutes`,
-          host => columnChart(host, { values: days.map(x => x.onTime), fmt: v => `${Math.round(v)}%`, color: C.blue, ticks: lab, label: i => `on time on ${days[i].day} (average ${days[i].late ?? '–'} min late)` }),
+          host => columnChart(host, { values: days.map(x => x.onTime), minTop: 100, fmt: v => `${Math.round(v)}%`, color: C.blue, ticks: lab, label: i => `on time on ${days[i].day} (average ${days[i].late ?? '–'} min late)` }),
           { head: ['Day', 'On time', 'Average late'], rows: days.map(x => [x.day, x.onTime ?? '–', x.late ?? '–']) }));
       }
     }
