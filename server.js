@@ -23,6 +23,7 @@ const { Stats } = require('./src/stats');
 const { TypicalLoading } = require('./src/loading');
 const { Reasons } = require('./src/reasons');
 const { Extras } = require('./src/extras');
+const { Replay } = require('./src/replay');
 const crypto = require('crypto');
 const { TrackNetwork } = require('./src/track');
 const { Lines } = require('./src/lines');
@@ -190,6 +191,9 @@ const stats = new Stats({
 });
 const statsTrains = () => [...lastSent.values()];
 stats.reasons = reasons.data;
+// Where every train was, once a minute, for playing the last day back.
+const replay = new Replay({ dir: path.join(__dirname, 'data', 'state', 'replay'), log });
+setInterval(() => { try { replay.frame(statsTrains()); } catch (e) { log.error(`replay: ${e.message}`); } }, 60 * 1000);
 stats.siteUrl = process.env.SITE_URL || '';
 setTimeout(() => stats.sample(statsTrains(), stores.darwin), 60 * 1000);
 setInterval(() => stats.sample(statsTrains(), stores.darwin), Stats.SAMPLE_MS);
@@ -441,6 +445,16 @@ const server = http.createServer((req, res) => {
   // A station's departures: National Rail from Darwin, TfL from its own
   // predictions. Any number of `name`s (an interchange can be named
   // differently by each).
+  if (p === '/api/replay/hours') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ hours: replay.hours(), now: Date.now() }));
+  }
+  if (p === '/api/replay/hour') {
+    const gz = replay.hourFile(String(url.searchParams.get('h') || ''));
+    if (!gz) { res.writeHead(404); return res.end(); }
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Encoding': 'gzip', 'Cache-Control': 'no-cache' });
+    return res.end(gz);
+  }
   if (p === '/api/reasons') {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=3600' });
     return res.end(JSON.stringify({ late: reasons.data.late, cancel: reasons.data.cancel }));

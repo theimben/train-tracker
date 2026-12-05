@@ -1656,6 +1656,112 @@
     refreshAll();
   });
   $('toc').addEventListener('change', e => { filters.toc = e.target.value; refreshAll(); });
+  // ---- replay: the last 24 hours, once a minute ----
+  const replayLayer = L.layerGroup();
+  const rp = { on: false, hours: [], cache: new Map(), from: 0, to: 0, t: 0, playing: false, last: 0, markers: new Map() };
+  const hourKey = ms => new Date(ms).toISOString().slice(0, 13);
+  async function loadHour(key) {
+    if (rp.cache.has(key)) return rp.cache.get(key);
+    const p = fetch(`/api/replay/hour?h=${key}`).then(r => (r.ok ? r.json() : null)).catch(() => null);
+    rp.cache.set(key, p);
+    const d = await p;
+    rp.cache.set(key, d);
+    return d;
+  }
+  async function openReplay() {
+    const r = await fetch('/api/replay/hours').then(x => x.json()).catch(() => null);
+    if (!r || !r.hours.length) { alert('Nothing recorded yet: the server records a frame every minute, so try again in a few minutes.'); return; }
+    rp.hours = r.hours;
+    rp.from = Date.parse(`${r.hours[0]}:00:00Z`);
+    rp.to = r.now;
+    rp.on = true;
+    rp.cache.clear();
+    if (selectedId) select(null);
+    closeStation();
+    map.removeLayer(trainLayer);
+    replayLayer.addTo(map);
+    $('replay').hidden = false;
+    document.body.classList.add('replaying');
+    await seek(Math.max(rp.from, rp.to - 3 * 3600e3));
+  }
+  function closeReplay() {
+    rp.on = false; rp.playing = false;
+    replayLayer.clearLayers(); rp.markers.clear();
+    map.removeLayer(replayLayer);
+    trainLayer.addTo(map);
+    $('replay').hidden = true;
+    document.body.classList.remove('replaying');
+    $('rp-play').innerHTML = '&#9654;';
+  }
+  async function seek(t) {
+    rp.t = Math.max(rp.from, Math.min(rp.to, t));
+    $('rp-slider').value = Math.round(((rp.t - rp.from) / (rp.to - rp.from || 1)) * 1000);
+    $('rp-time').textContent = new Date(rp.t).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' });
+    const d = await loadHour(hourKey(rp.t));
+    if (!d || !rp.on) { $('rp-note').textContent = d ? '' : ' · nothing recorded for this hour'; return; }
+    // The two frames either side, the later one possibly in the next hour.
+    let i = d.frames.findIndex(f => f[0] > rp.t);
+    let f0, f1, info = d.info;
+    if (i === -1) {
+      f0 = d.frames[d.frames.length - 1];
+      const n = rp.cache.get(hourKey(rp.t + 3600e3));
+      f1 = n && n.frames ? n.frames[0] : null;
+      if (n && n.info) info = { ...info, ...n.info };
+    } else { f0 = d.frames[Math.max(0, i - 1)]; f1 = d.frames[i]; }
+    if (!f0) return;
+    $('rp-note').textContent = '';
+    draw(f0, f1, info);
+  }
+  function draw(f0, f1, info) {
+    const k = f1 && f1[0] > f0[0] ? Math.min(1, Math.max(0, (rp.t - f0[0]) / (f1[0] - f0[0]))) : 0;
+    const next = new Map();
+    if (f1) for (const r of f1[1]) next.set(r[0], r);
+    const seen = new Set();
+    const r0 = radius();
+    let shown = 0;
+    for (const row of f0[1]) {
+      const [id, la, lo, late] = row;
+      const meta = info[id] || [];
+      const n = next.get(id);
+      const lat = (n ? la + (n[1] - la) * k : la) / 1e4, lon = (n ? lo + (n[2] - lo) * k : lo) / 1e4;
+      const t = { id, cat: meta[0], toc: meta[1], src: meta[2], colour: meta[3], hc: meta[4], var: late, from: { lat, lon } };
+      if (!visible(t) || !onShownLines({ data: t, metrics: null })) continue;
+      seen.add(id);
+      shown++;
+      let m = rp.markers.get(id);
+      const fill = punctualityColour(t);
+      if (!m) {
+        m = L.circleMarker([lat, lon], { radius: r0, weight: 1.5, color: '#fff', fillOpacity: 0.95, fillColor: fill });
+        m.bindTooltip(esc(`${t.hc || id}${late != null ? ` · ${late > 0 ? `+${late}` : 'on time'}` : ''}`), { direction: 'top' });
+        rp.markers.set(id, m);
+        replayLayer.addLayer(m);
+      } else {
+        m.setLatLng([lat, lon]);
+        m.setStyle({ fillColor: fill });
+      }
+    }
+    for (const [id, m] of rp.markers) if (!seen.has(id)) { replayLayer.removeLayer(m); rp.markers.delete(id); }
+    $('rp-note').textContent = ` · ${shown.toLocaleString()} trains`;
+  }
+  function tickReplay(ts) {
+    if (!rp.playing) return;
+    const dt = rp.last ? (ts - rp.last) / 1000 : 0;
+    rp.last = ts;
+    const nextT = rp.t + dt * 1000 * Number($('rp-speed').value);
+    if (nextT >= rp.to) { rp.playing = false; $('rp-play').innerHTML = '&#9654;'; seek(rp.to); return; }
+    // Fetch ahead so the next hour is ready when the playhead gets there.
+    loadHour(hourKey(nextT + 3600e3));
+    seek(nextT).then(() => requestAnimationFrame(tickReplay));
+  }
+  $('replay-open').onclick = openReplay;
+  $('rp-close').onclick = closeReplay;
+  $('rp-play').onclick = () => {
+    rp.playing = !rp.playing;
+    $('rp-play').innerHTML = rp.playing ? '&#10074;&#10074;' : '&#9654;';
+    if (rp.playing) { if (rp.t >= rp.to - 60e3) rp.t = rp.from; rp.last = 0; requestAnimationFrame(tickReplay); }
+  };
+  $('rp-slider').oninput = e => seek(rp.from + (e.target.value / 1000) * (rp.to - rp.from));
+
   // For the stats page: find a train, zoom in on it and follow it.
   window.trainTracker = {
     openStation: names => openStation(names),

@@ -83,7 +83,22 @@
         <label class="chip"><input type="checkbox" id="baserail"> Railways on the background</label>
         <label class="chip"><input type="checkbox" id="railmap"> Railway overlay (every line)</label>
       </div>
+      <button type="button" id="replay-open" class="replay-btn">&#9205; Replay the last 24 hours</button>
     </div>
+  </div>
+
+  <div id="replay" hidden>
+    <button type="button" id="rp-play" aria-label="Play">&#9654;</button>
+    <div class="rp-mid">
+      <div class="rp-top"><b id="rp-time">–</b><span id="rp-note"></span></div>
+      <input type="range" id="rp-slider" min="0" max="1000" value="1000" aria-label="Time">
+    </div>
+    <select id="rp-speed" aria-label="Speed">
+      <option value="60">1 min a second</option>
+      <option value="300" selected>5 min a second</option>
+      <option value="900">15 min a second</option>
+    </select>
+    <button type="button" id="rp-close">Back to live</button>
   </div>
 
   <div id="stats" hidden role="dialog" aria-modal="true" aria-labelledby="st-title">
