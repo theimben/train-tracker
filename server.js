@@ -366,7 +366,7 @@ const LEAFLET = path.join(__dirname, 'node_modules', 'leaflet', 'dist');
 // like Leaflet, rather than from a CDN.
 const MAPLIBRE = path.join(__dirname, 'node_modules', 'maplibre-gl', 'dist');
 const MAPLIBRE_LEAFLET = path.join(__dirname, 'node_modules', '@maplibre', 'maplibre-gl-leaflet');
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };
 
 // Served with an ETag and no-cache, so the browser always asks whether its
 // copy is still good and gets a 304 when it is. Without any validator at all

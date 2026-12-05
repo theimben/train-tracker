@@ -1,39 +1,86 @@
 <!DOCTYPE html>
-<html lang="en-GB">
+<html lang="en-GB" class="console">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>UK Train Tracker</title>
   <link rel="stylesheet" href="/leaflet/leaflet.css">
   <link rel="stylesheet" href="/maplibre/maplibre-gl.css">
+  <link rel="preload" href="/fonts/barlow-semi-condensed-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
+  <header id="console">
+    <div class="brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M3 21h26M3 11h26" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+        <path d="M9 21l14-10" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+        <circle cx="16" cy="16" r="3.4" fill="var(--amber)"/>
+      </svg>
+      <h1>UK Train Tracker</h1>
+      <span id="mode" class="badge">Connecting…</span>
+    </div>
+
+    <dl class="kpis">
+      <div class="kpi" title="Trains drawn on the map, of every train being tracked">
+        <dt>Trains on the map</dt><dd id="summary">–</dd>
+      </div>
+      <div class="kpi" data-open-stats role="button" tabindex="0">
+        <dt>Right time today</dt><dd id="kpi-ppm">–</dd>
+      </div>
+      <div class="kpi" data-open-stats role="button" tabindex="0" title="Unplanned disruption reported by National Rail">
+        <dt>Disruptions</dt><dd id="kpi-alerts">–</dd>
+      </div>
+      <div class="kpi" data-open-stats role="button" tabindex="0">
+        <dt>Journeys so far today</dt><dd id="kpi-pax">–</dd>
+      </div>
+    </dl>
+
+    <nav class="tools" aria-label="Views">
+      <button type="button" id="stats-open" class="tool">
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 14V9M6 14V4M10 14V7M14 14V2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        Stats</button>
+      <button type="button" id="replay-open" class="tool">
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8a5 5 0 1 0 1.6-3.7M3 2v3h3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 5v3l2 1.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        Replay</button>
+      <div id="key" class="collapsed">
+        <button type="button" id="key-toggle" class="tool" aria-expanded="false" aria-controls="key-body">
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 3.5l4-1.5 5 2 4-1.5v10l-4 1.5-5-2-4 1.5zM5.5 2v10M10.5 4v10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+          Map</button>
+        <div class="key-body" id="key-body">
+          <h2>Colour trains by</h2>
+          <select id="colourby">
+            <option value="punctuality">Punctuality</option>
+            <option value="busy">How busy they are</option>
+          </select>
+          <ul class="legend" id="legend-busy" hidden></ul>
+          <p class="note" id="busy-note" hidden>Live figures come from Darwin for a few operators; typical ones from the averages operators and TfL publish. <span id="busy-count"></span></p>
+          <ul class="legend" id="legend-punctuality">
+            <li><i style="--c: var(--ontime)"></i>On time or early</li>
+            <li><i style="--c: var(--late1)"></i>1 to 5 minutes late</li>
+            <li><i style="--c: var(--late2)"></i>6 to 15 minutes late</li>
+            <li><i style="--c: var(--late3)"></i>Over 15 minutes late</li>
+            <li><i style="--c: var(--offroute)"></i>Off route</li>
+          </ul>
+          <h2>Background</h2>
+          <select id="basemap">
+            <option value="muted">Dark map</option>
+            <option value="full">Detailed map (light)</option>
+            <option value="none">No background</option>
+          </select>
+          <label class="sw"><input type="checkbox" id="incidents-on" checked> Disruption warnings</label>
+          <label class="sw"><input type="checkbox" id="baserail"> Railways on the background</label>
+          <label class="sw"><input type="checkbox" id="railmap"> Railway overlay (every line)</label>
+        </div>
+      </div>
+    </nav>
+
+    <time id="clock" class="led" aria-label="Time in London">--:--:--</time>
+  </header>
+
   <div id="map"></div>
 
-  <aside id="panel">
-    <header>
-      <div class="title-row">
-        <h1>UK Train Tracker</h1>
-        <span id="mode" class="badge">Connecting…</span>
-      </div>
-      <p class="sub" id="summary">Waiting for data</p>
-      <button type="button" id="stats-open" class="stats-btn">
-        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 14V9M6 14V4M10 14V7M14 14V2" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
-        Stats &amp; charts</button>
-    </header>
-
-    <section>
-      <h2>Show</h2>
-      <div class="chips" id="cats">
-        <label class="chip"><input type="checkbox" value="passenger" checked> Passenger</label>
-        <label class="chip"><input type="checkbox" value="freight" checked> Freight</label>
-        <label class="chip"><input type="checkbox" value="other" checked> Empty &amp; other</label>
-      </div>
-      <select id="toc"><option value="">All operators</option></select>
-      <p class="note" id="cat-note" hidden></p>
-    </section>
-
+  <aside id="panel" aria-label="Lines">
     <section class="lines-section">
       <h2 class="h2-row">Lines
         <span>
@@ -41,7 +88,7 @@
           <button type="button" id="lines-none" class="d-toggle">None</button>
         </span>
       </h2>
-      <input id="line-filter" type="search" placeholder="Filter lines, e.g. Staines" autocomplete="off">
+      <input id="line-filter" type="search" placeholder="Find a line, e.g. Staines" autocomplete="off">
       <p class="note" id="lines-note">Showing only trains on the ticked lines.</p>
       <ul id="lines" class="lines"><li class="muted">Loading…</li></ul>
     </section>
@@ -55,38 +102,6 @@
   </aside>
 
   <aside id="train" hidden></aside>
-
-  <div id="key" class="collapsed">
-    <button type="button" id="key-toggle" aria-expanded="false">Key &amp; map options</button>
-    <div class="key-body">
-      <h2>Colour trains by</h2>
-      <select id="colourby">
-        <option value="punctuality">Punctuality</option>
-        <option value="busy">How busy they are</option>
-      </select>
-      <ul class="legend" id="legend-busy" hidden></ul>
-      <p class="note" id="busy-note" hidden>Live figures come from Darwin for a few operators; typical ones from the averages operators publish. <span id="busy-count"></span></p>
-      <ul class="legend" id="legend-punctuality">
-        <li><i style="--c: var(--ontime)"></i>On time or early</li>
-        <li><i style="--c: var(--late1)"></i>1–5 min late</li>
-        <li><i style="--c: var(--late2)"></i>6–15 min late</li>
-        <li><i style="--c: var(--late3)"></i>Over 15 min late</li>
-        <li><i style="--c: var(--offroute)"></i>Off route</li>
-      </ul>
-      <h2>Background</h2>
-      <select id="basemap">
-        <option value="muted">Plain map</option>
-        <option value="full">Detailed map</option>
-        <option value="none">No background</option>
-      </select>
-      <div class="chips">
-        <label class="chip"><input type="checkbox" id="incidents-on" checked> Disruption warnings</label>
-        <label class="chip"><input type="checkbox" id="baserail"> Railways on the background</label>
-        <label class="chip"><input type="checkbox" id="railmap"> Railway overlay (every line)</label>
-      </div>
-      <button type="button" id="replay-open" class="replay-btn">&#9205; Replay the last 24 hours</button>
-    </div>
-  </div>
 
   <div id="replay" hidden>
     <button type="button" id="rp-play" aria-label="Play">&#9654;</button>

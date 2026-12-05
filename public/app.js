@@ -11,10 +11,10 @@
 
   // ---------- map ----------
   const map = L.map('map', { preferCanvas: true, zoomControl: false, worldCopyJump: false, minZoom: 5 });
-  L.control.zoom({ position: 'topright' }).addTo(map);
+  L.control.zoom({ position: 'bottomright' }).addTo(map);
   // Opens on London, where the Underground, DLR, Elizabeth line and
   // Overground are; zoom out for the rest of the country.
-  map.fitBounds([[51.40, -0.42], [51.62, 0.12]], { paddingTopLeft: [320, 0] });
+  map.fitBounds([[51.40, -0.42], [51.62, 0.12]]);
 
   // The background. OpenStreetMap's standard tiles are pictures with every
   // railway drawn into them, which cannot be taken out - so the background
@@ -55,11 +55,31 @@
   // handler would close the panel the layer just opened.
   let layerClickAt = 0;
   let feed = 'trust';
-  const filters = { cats: new Set(['passenger', 'freight', 'other']), toc: '' };
   const $ = id => document.getElementById(id);
 
   // ---------- helpers ----------
   function getVar(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+  // The map is dark, so a line colour that is nearly black (the Northern
+  // line) or a deep navy (the Piccadilly) would disappear into it. Those are
+  // lifted towards white; every other colour is left exactly as published.
+  const liftCache = new Map();
+  function lift(c) {
+    if (!c || typeof c !== 'string' || !/^#[0-9a-f]{6}$/i.test(c)) return c;
+    if (liftCache.has(c)) return liftCache.get(c);
+    const ch = [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16) / 255);
+    const lin = ch.map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    const lum = 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+    let out = c;
+    if (lum < 0.06) {
+      const amt = lum < 0.01 ? 0.9 : 0.4;
+      out = '#' + ch.map(v => Math.round((v + (1 - v) * amt) * 255).toString(16).padStart(2, '0')).join('');
+    }
+    liftCache.set(c, out);
+    return out;
+  }
+  // Trains sit on a thin ring of the map's own colour, which keeps
+  // neighbouring dots apart without a bright outline on each.
+  const RING = '#07121a';
   const now = () => Date.now() + clockOffset;
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -79,7 +99,7 @@
   // Live figure if there is one, else the operator's typical one.
   const loadOf = t => (Number.isFinite(t.load) ? t.load : t.loadTyp ? t.loadTyp.pct : null);
   // Typical figures get a grey ring instead of white, so live stands out.
-  const ringFor = t => (colourBy === 'busy' && !Number.isFinite(t.load) && t.loadTyp ? '#5b6573' : '#fff');
+  const ringFor = t => (colourBy === 'busy' && !Number.isFinite(t.load) && t.loadTyp ? '#9fb0bf' : RING);
 
   function colourFor(t) {
     if (colourBy === 'busy') {
@@ -173,11 +193,8 @@
     return z <= 6 ? 3.5 : z <= 8 ? 4.5 : z <= 10 ? 6 : 7.5;
   }
 
-  function visible(t) {
-    if (!filters.cats.has(t.cat)) return false;
-    if (filters.toc && t.toc !== filters.toc) return false;
-    return true;
-  }
+  // Every train on a ticked line is shown; there are no other filters.
+  function visible() { return true; }
 
   function fmtTime(ms) {
     if (!ms) return '–';
@@ -194,12 +211,13 @@
 
   // ---------- markers ----------
   function upsert(t) {
+    if (t.colour) t.colour = lift(t.colour);
     let entry = trains.get(t.id);
     const metrics = t.path && t.path.length > 1 ? measure(t.path) : null;
     if (!entry) {
       entry = { data: t, metrics, legId: t.legId, maxF: 0, marker: null };
       const marker = L.circleMarker(position(entry), {
-        radius: radius(), weight: 1.5, color: '#fff', fillOpacity: 0.95, fillColor: colourFor(t),
+        radius: radius(), weight: 1.5, color: RING, fillOpacity: 0.95, fillColor: colourFor(t),
       });
       marker.bindTooltip('', { className: 'hc-tip', direction: 'top', offset: [0, -6] });
       marker.on('click', () => { layerClickAt = performance.now(); select(marker._trainId); });
@@ -227,32 +245,6 @@
     const shown = trainLayer.hasLayer(entry.marker);
     if (show && !shown) trainLayer.addLayer(entry.marker);
     if (!show && shown) trainLayer.removeLayer(entry.marker);
-  }
-
-  // Feeds carry different things, and a filter that can only ever come up
-  // empty should say so rather than leave someone wondering. The counts come
-  // from the server, across every train it is tracking, not just the ones
-  // currently drawn.
-  function checkCategories() {
-    const cats = lastSummary && lastSummary.cats;
-    if (!cats) return;
-    const total = Object.values(cats).reduce((a, b) => a + b, 0);
-    if (total < 150) return;              // too early to conclude anything
-    const missing = [];
-    for (const cb of $('cats').querySelectorAll('input')) {
-      const n = cats[cb.value] || 0;
-      cb.closest('.chip').classList.toggle('unavailable', n === 0);
-      if (n === 0) missing.push(cb.parentElement.textContent.trim().toLowerCase());
-    }
-    const note = $('cat-note');
-    if (!missing.length) { note.hidden = true; return; }
-    note.hidden = false;
-    note.textContent = feed === 'darwin'
-      ? `Not one ${missing.join(' or ')} train among the ${total.toLocaleString()} `
-        + 'Darwin is reporting. Darwin is the passenger information feed, so it carries '
-        + 'passenger services and empty stock only — freight runs on Network Rail’s '
-        + 'Train Movements feed, which is a separate subscription.'
-      : `Nothing ${missing.join(' or ')} is being reported at the moment.`;
   }
 
   function refreshAll() {
@@ -306,24 +298,10 @@
     for (const e of trains.values()) if (trainLayer.hasLayer(e.marker)) shown++;
     const total = trains.size;
     const el = $('summary');
-    el.textContent = `${shown.toLocaleString()} of ${total.toLocaleString()} trains shown`;
+    el.innerHTML = `${shown.toLocaleString()}<small> of ${total.toLocaleString()}</small>`;
     el.title = summary && summary.running > summary.onMap
       ? `${(summary.running - summary.onMap).toLocaleString()} more are running but can't be placed `
         + 'on the map yet (no position reported so far)' : '';
-  }
-
-  function updateTocOptions() {
-    const seen = new Map();
-    for (const { data } of trains.values()) if (data.toc) seen.set(data.toc, data.tocName || `Operator ${data.toc}`);
-    const sel = $('toc');
-    const current = sel.value;
-    const opts = [...seen.entries()].sort((a, b) => a[1].localeCompare(b[1]));
-    const key = opts.map(o => o[0]).join(',');
-    if (sel.dataset.key === key) return;
-    sel.dataset.key = key;
-    sel.innerHTML = '<option value="">All operators</option>' +
-      opts.map(([code, name]) => `<option value="${esc(code)}">${esc(name)}</option>`).join('');
-    sel.value = current;
   }
 
   // ---------- selected train ----------
@@ -410,19 +388,19 @@
 
   function drawSelection() {
     selectionLayer.clearLayers();
-    for (const { marker } of trains.values()) marker.setStyle({ weight: 1.5, color: '#fff' });
+    for (const e of trains.values()) e.marker.setStyle({ weight: 1.5, color: ringFor(e.data) });
     const entry = trains.get(selectedId);
     if (!entry) return;
     const { data, marker } = entry;
-    marker.setStyle({ weight: 3, color: '#1c2430' });
+    marker.setStyle({ weight: 3, color: '#ffffff' });
     if (data.trail && data.trail.length > 1) {
-      L.polyline(data.trail, { renderer: selectionRenderer, color: '#1c2430', weight: 3, opacity: 0.35 }).addTo(selectionLayer);
+      L.polyline(data.trail, { renderer: selectionRenderer, color: '#ffffff', weight: 3, opacity: 0.25 }).addTo(selectionLayer);
     }
     if (data.to) {
       const line = data.path && data.path.length > 1
         ? data.path
         : [[data.from.lat, data.from.lon], [data.to.lat, data.to.lon]];
-      L.polyline(line, { renderer: selectionRenderer, color: '#1f5fbf', weight: 2.5, dashArray: '6 6' }).addTo(selectionLayer);
+      L.polyline(line, { renderer: selectionRenderer, color: '#ffb81c', weight: 2.5, dashArray: '6 6' }).addTo(selectionLayer);
     }
     marker.bringToFront();
   }
@@ -787,7 +765,8 @@
   const STATION_ZOOM = 11;
   const stationLayer = L.layerGroup().addTo(map);
   let stationsDirty = true;
-  const INK = '#1c2430';
+  const INK = '#d7e1e8';          // station rings: light on the dark map
+  const STATION_FILL = '#07121a';
 
   // Where each of a line's stations meets the line, and which way the line
   // runs there. Worked out once per line.
@@ -884,11 +863,11 @@
       if (spots.length > 1) {
         for (let i = 1; i < spots.length; i++) {
           rings.push(L.polyline([spots[0], spots[i]], { color: INK, weight: ringR * 2 - 1, interactive: false }));
-          rings.push(L.polyline([spots[0], spots[i]], { color: '#fff', weight: ringR * 2 - 5, interactive: false }));
+          rings.push(L.polyline([spots[0], spots[i]], { color: STATION_FILL, weight: ringR * 2 - 5, interactive: false }));
         }
       }
       for (const at of spots) {
-        const ring = L.circleMarker(at, { radius: ringR, weight: 2, color: INK, fillColor: '#fff', fillOpacity: 1 });
+        const ring = L.circleMarker(at, { radius: ringR, weight: 2, color: INK, fillColor: STATION_FILL, fillOpacity: 1 });
         label(ring, name, names);
         rings.push(ring);
       }
@@ -1552,6 +1531,7 @@
       return;
     }
     if (!defs.length) { $('lines').innerHTML = '<li class="muted">No lines defined.</li>'; return; }
+    for (const d of defs) d.colour = lift(d.colour);
 
     // First visit: London's TfL network on, every National Rail line off.
     if (!linesSaved) {
@@ -1722,6 +1702,38 @@
     }
   }
 
+  // The plain background is OpenFreeMap's Positron, repainted at night
+  // colours: land and water nearly the same deep slate, roads faint, names
+  // dim. The railway lines and trains are the only bright things on it.
+  const NIGHT = {
+    bg: '#0a1720', water: '#06111a', green: '#0c1c22', built: '#0d1b25', building: '#112230',
+    road: '#16283a', major: '#1f3448', boundary: '#2b3f50', text: '#6f8798', halo: '#0a1720',
+  };
+  function darkenBase(ml) {
+    const set = (id, prop, v) => { try { ml.setPaintProperty(id, prop, v); } catch { /* not this layer */ } };
+    for (const l of ml.getStyle().layers) {
+      const id = l.id;
+      if (l.type === 'background') set(id, 'background-color', NIGHT.bg);
+      else if (l.type === 'fill') {
+        const c = /water|ocean|lake|river/i.test(id) ? NIGHT.water
+          : /park|wood|grass|forest|landcover|cemetery|pitch/i.test(id) ? NIGHT.green
+            : /building/i.test(id) ? NIGHT.building : NIGHT.built;
+        set(id, 'fill-color', c);
+        set(id, 'fill-outline-color', c);
+      } else if (l.type === 'fill-extrusion') set(id, 'fill-extrusion-color', NIGHT.building);
+      else if (l.type === 'line') {
+        const c = /water|river|canal|stream/i.test(id) ? NIGHT.water
+          : /boundary|admin/i.test(id) ? NIGHT.boundary
+            : /motorway|trunk|primary/i.test(id) ? NIGHT.major : NIGHT.road;
+        set(id, 'line-color', c);
+      } else if (l.type === 'symbol') {
+        set(id, 'text-color', NIGHT.text);
+        set(id, 'text-halo-color', NIGHT.halo);
+        set(id, 'icon-opacity', 0.5);
+      }
+    }
+  }
+
   function useRaster(mode) {
     if (vectorLayer && map.hasLayer(vectorLayer)) map.removeLayer(vectorLayer);
     if (!map.hasLayer(rasterLayer)) rasterLayer.addTo(map);
@@ -1729,7 +1741,7 @@
     if (el) el.classList.toggle('muted', mode === 'muted');
     const box = $('baserail');
     box.disabled = true;
-    box.closest('.chip').title = 'This browser cannot draw the vector background, so its railways cannot be hidden';
+    box.closest('.sw').title = 'This browser cannot draw the vector background, so its railways cannot be hidden';
   }
 
   function applyBasemap(mode) {
@@ -1753,7 +1765,7 @@
       // If the vector map has not come up within ten seconds - no WebGL,
       // OpenFreeMap down, a network that blocks it - fall back to pictures.
       const giveUp = setTimeout(() => { vectorFailed = true; useRaster(mode); }, 10000);
-      ml.on('style.load', () => { clearTimeout(giveUp); applyBaseRail(); });
+      ml.on('style.load', () => { clearTimeout(giveUp); if (mode === 'muted') darkenBase(ml); applyBaseRail(); });
       ml.on('error', e => {
         if (!ml.isStyleLoaded() && e && e.error && /style/i.test(String(e.error.message || ''))) {
           clearTimeout(giveUp); vectorFailed = true; useRaster(mode);
@@ -1852,11 +1864,6 @@
     try { localStorage.setItem(RAIL_KEY, e.target.checked ? 'on' : 'off'); } catch { /* fine */ }
   });
 
-  $('cats').addEventListener('change', e => {
-    if (e.target.checked) filters.cats.add(e.target.value); else filters.cats.delete(e.target.value);
-    refreshAll();
-  });
-  $('toc').addEventListener('change', e => { filters.toc = e.target.value; refreshAll(); });
   // ---- replay: the last 24 hours, once a minute ----
   const replayLayer = L.layerGroup();
   const rp = { on: false, hours: [], cache: new Map(), from: 0, to: 0, t: 0, playing: false, last: 0, markers: new Map() };
@@ -1925,14 +1932,14 @@
       const meta = info[id] || [];
       const n = next.get(id);
       const lat = (n ? la + (n[1] - la) * k : la) / 1e4, lon = (n ? lo + (n[2] - lo) * k : lo) / 1e4;
-      const t = { id, cat: meta[0], toc: meta[1], src: meta[2], colour: meta[3], hc: meta[4], var: late, from: { lat, lon } };
+      const t = { id, cat: meta[0], toc: meta[1], src: meta[2], colour: lift(meta[3]), hc: meta[4], var: late, from: { lat, lon } };
       if (!visible(t) || !onShownLines({ data: t, metrics: null })) continue;
       seen.add(id);
       shown++;
       let m = rp.markers.get(id);
       const fill = punctualityColour(t);
       if (!m) {
-        m = L.circleMarker([lat, lon], { radius: r0, weight: 1.5, color: '#fff', fillOpacity: 0.95, fillColor: fill });
+        m = L.circleMarker([lat, lon], { radius: r0, weight: 1.5, color: RING, fillOpacity: 0.95, fillColor: fill });
         m.bindTooltip(esc(`${t.hc || id}${late != null ? ` · ${late > 0 ? `+${late}` : 'on time'}` : ''}`), { direction: 'top' });
         rp.markers.set(id, m);
         replayLayer.addLayer(m);
@@ -1983,7 +1990,6 @@
 
   // ---------- websocket ----------
   let lastSummary = null;
-  let tocTimer = null;
 
   function connect() {
     const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
@@ -1993,9 +1999,8 @@
       if (msg.type === 'hello') {
         const badge = $('mode');
         badge.className = 'badge ' + (msg.mode === 'live' ? 'live' : 'demo');
-        badge.textContent = msg.mode === 'live'
-          ? (msg.feed === 'both' ? 'Live · 2 feeds' : 'Live')
-          : `Demo${msg.speed !== 1 ? ` · ${msg.speed}×` : ''}`;
+        badge.textContent = msg.mode === 'live' ? 'Live' : `Demo${msg.speed !== 1 ? ` ${msg.speed}×` : ''}`;
+        badge.title = msg.feed === 'both' ? 'Receiving Darwin and Train Movements' : '';
         feed = msg.feed || 'trust';
         // Only the method line changes; the data credit is a licence
         // condition and stays put.
@@ -2021,9 +2026,6 @@
       }
       if (msg.summary) lastSummary = msg.summary;
       updateCounts(lastSummary);
-      checkCategories();
-      clearTimeout(tocTimer);
-      tocTimer = setTimeout(updateTocOptions, 500);
     };
     ws.onclose = () => {
       const badge = $('mode');
@@ -2032,5 +2034,56 @@
       setTimeout(connect, 3000);
     };
   }
+  // ---------- the console header: clock and network figures ----------
+  const clockFmt = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  });
+  function tickClock() {
+    const el = $('clock');
+    if (!el) return;
+    const t = new Date(now());
+    el.textContent = clockFmt.format(t);
+    el.dateTime = t.toISOString();
+  }
+  tickClock();
+  setInterval(tickClock, 1000);
+
+  const compactN = n => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}m` : n >= 1e4 ? `${Math.round(n / 1e3)}k` : n.toLocaleString('en-GB'));
+  async function refreshKpis() {
+    const d = await fetch('/api/stats').then(r => (r.ok ? r.json() : null)).catch(() => null);
+    if (!d) return;
+    const ppm = d.rtppm && d.rtppm.national;
+    const ppmEl = $('kpi-ppm');
+    if (ppm && Number.isFinite(ppm.ppm)) {
+      ppmEl.textContent = `${ppm.ppm}%`;
+      ppmEl.dataset.rag = ppm.rag || '';
+      ppmEl.title = `${ppm.onTime.toLocaleString()} of ${ppm.total.toLocaleString()} trains so far today arrived within 5 minutes `
+        + '(10 for long distance). Network Rail\'s Public Performance Measure.';
+    }
+    const inc = Array.isArray(d.incidents) ? d.incidents.filter(i => !i.planned) : null;
+    if (inc) {
+      $('kpi-alerts').textContent = inc.length.toLocaleString();
+      $('kpi-alerts').dataset.level = inc.length ? 'warn' : 'ok';
+    }
+    // National Rail's count already includes the Overground and Elizabeth
+    // line, so only the Underground and DLR are added to it.
+    const modes = d.passengers && d.passengers.modes;
+    if (modes) {
+      const sum = modes.filter(m => ['rail', 'underground', 'dlr'].includes(m.key) && Number.isFinite(m.soFar))
+        .reduce((a, m) => a + m.soFar, 0);
+      if (sum) {
+        $('kpi-pax').textContent = compactN(sum);
+        $('kpi-pax').title = 'Estimated journeys so far today on National Rail, the Underground and the DLR, '
+          + 'from annual totals spread over a typical day.';
+      }
+    }
+  }
+  refreshKpis();
+  setInterval(refreshKpis, 60000);
+  // The figures open the stats page they come from.
+  for (const el of document.querySelectorAll('.kpis [data-open-stats]')) {
+    el.addEventListener('click', () => $('stats-open').click());
+  }
+
   connect();
 })();
