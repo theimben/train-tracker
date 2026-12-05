@@ -52,12 +52,18 @@ const fmtParts = new Intl.DateTimeFormat('en-GB', {
 class NumbatLinks {
   constructor(file = path.join(__dirname, '..', 'data', 'numbat-links.json')) {
     this.map = new Map();        // "line|from|to" -> [5 day types][24 hours]
+    this.byLine = new Map();
     this.source = null;
     try {
       const d = JSON.parse(fs.readFileSync(file, 'utf8'));
       this.source = d.source;
-      for (const [line, from, to, , v] of d.links) {
-        for (const id of d.lines[line] || []) this.map.set(`${id}|${key(from)}|${key(to)}`, v);
+      this.byLine = new Map();   // line id -> [{ from, to, dir, v }] in running order
+      for (const [line, from, to, dir, v] of d.links) {
+        for (const id of d.lines[line] || []) {
+          this.map.set(`${id}|${key(from)}|${key(to)}`, v);
+          if (!this.byLine.has(id)) this.byLine.set(id, []);
+          this.byLine.get(id).push({ from: from.replace(/\s+(?:LU|DLR|LO|EL|NR|TfL)$/, ''), to: to.replace(/\s+(?:LU|DLR|LO|EL|NR|TfL)$/, ''), dir, v });
+        }
       }
     } catch (e) {
       console.warn('[numbat-links] not loaded:', e.message);
@@ -104,6 +110,30 @@ class NumbatLinks {
       if (r) return r;
     }
     return null;
+  }
+
+  // Every stretch of a line with its usual people per train at this hour,
+  // busiest first.
+  stretches(line, at = Date.now()) {
+    const links = this.byLine.get(line);
+    if (!links) return null;
+    const { day, hour } = this.when(at);
+    return links.map(l => ({ from: l.from, to: l.to, dir: l.dir, people: l.v[day] && l.v[day][hour] }))
+      .filter(l => Number.isFinite(l.people)).sort((a, b) => b.people - a.people);
+  }
+
+  // How full the line's trains usually are hour by hour today: the average
+  // over its stretches of people per train, 05:00 to 04:00, plus the seats.
+  profile(line, at = Date.now()) {
+    const links = this.byLine.get(line);
+    if (!links) return null;
+    const { day, hour } = this.when(at);
+    const hours = Array.from({ length: 24 }, (_, i) => (i + 5) % 24);
+    const values = hours.map(h => {
+      const xs = links.map(l => l.v[day] && l.v[day][h]).filter(Number.isFinite);
+      return xs.length ? Math.round(xs.reduce((a, b) => a + b, 0) / xs.length) : null;
+    });
+    return { hours, values, hour, seats: SEATS[line] || null, day: DAY_NAME[day] };
   }
 
   // The same link across the whole day, for a small chart.

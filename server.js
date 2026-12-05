@@ -332,6 +332,44 @@ const TFL_RAIL = [
   { name: 'Elizabeth line', codes: new Set(['XR', '33']), lines: new Set(['elizabeth']) },
 ];
 
+// Live picture of each London line for the stats explorer: trains running,
+// how many are moving, and how busy they are. TfL's own feed knows which
+// line each train is on; for the Elizabeth line the National Rail feed is
+// used when the map uses it, as it carries live passenger counts.
+const busyBand = pct => (pct <= 29 ? 0 : pct <= 59 ? 1 : pct <= 84 ? 2 : 3);
+function londonLive(withTrains = null) {
+  const by = {};
+  const add = (line, t) => {
+    const e = by[line] || (by[line] = { trains: 0, moving: 0, withLoad: 0, live: 0, pctSum: 0, people: 0, bands: [0, 0, 0, 0], list: [] });
+    e.trains++;
+    if (t.to) e.moving++;
+    const live = Number.isFinite(t.load);
+    const pct = live ? t.load : t.loadTyp && Number.isFinite(t.loadTyp.pct) ? t.loadTyp.pct : null;
+    if (pct != null) {
+      e.withLoad++; if (live) e.live++;
+      e.pctSum += pct; e.bands[busyBand(pct)]++;
+      if (t.loadTyp && Number.isFinite(t.loadTyp.people) && !live) e.people += t.loadTyp.people;
+    }
+    if (withTrains === line) {
+      e.list.push({ id: t.id, hc: t.hc, pct, live, people: !live && t.loadTyp ? t.loadTyp.people ?? null : null,
+        from: t.from ? t.from.n : null, to: t.to ? t.to.n : null, dest: t.dest || null });
+    }
+  };
+  const xrFeeds = TFL_RAIL[1].use && TFL_RAIL[1].use !== 'tfl';
+  if (stores.tube) for (const t of stores.tube.snapshot()) {
+    if (t.toc === 'elizabeth' && xrFeeds) continue;
+    add(t.toc, t);
+  }
+  if (xrFeeds) for (const t of mergedTrains().values()) if (TFL_RAIL[1].codes.has(t.toc)) add('elizabeth', t);
+  for (const e of Object.values(by)) {
+    e.avgPct = e.withLoad ? Math.round(e.pctSum / e.withLoad) : null;
+    delete e.pctSum;
+    if (withTrains == null) delete e.list;
+    else e.list.sort((a, b) => (b.pct ?? -1) - (a.pct ?? -1));
+  }
+  return by;
+}
+
 function mergedSummary() {
   const out = { running: 0, onMap: 0, messages: 0, unknownLocations: 0, cats: {}, feeds: {} };
   for (const [feed, st] of Object.entries(stores)) {
@@ -569,11 +607,18 @@ const server = http.createServer((req, res) => {
   if (p === '/api/stats') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify({ ...stats.api(statsTrains(), stores.darwin), passengers: stats.passengers(dayShareSoFar()),
-      rtppm: rtppm.latest, incidents: incidents.current() }));
+      rtppm: rtppm.latest, incidents: incidents.current(), londonLive: londonLive() }));
   }
   if (p === '/api/stats/line') {
     stats.lineStations = Object.fromEntries((stores.tube ? stores.tube.lineDefs() : []).map(d => [d.id, (d.stations || []).map(x => x[0])]));
     stats.line(String(url.searchParams.get('id') || ''), crowding).then(out => {
+      // The live trains on it and what TfL's counts say about its stretches.
+      const key = out && out.key;
+      if (key) {
+        out.live = londonLive(key)[key] || { trains: 0, moving: 0, withLoad: 0, live: 0, people: 0, bands: [0, 0, 0, 0], list: [], avgPct: null };
+        out.stretches = (numbatLinks.stretches(key) || []).slice(0, 12);
+        out.profile = numbatLinks.profile(key);
+      }
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(out));
     }).catch(e => { res.writeHead(500); res.end(JSON.stringify({ error: e.message })); });

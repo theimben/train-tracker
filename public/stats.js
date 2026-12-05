@@ -14,6 +14,25 @@
   // Status colours: kept for service state only, always with an icon and words.
   const S = { good: '#0aac23', warning: '#fbb315', serious: '#f18a59', critical: '#dc3c3d' };
 
+  // How busy, as on the map: one blue, dim to bright.
+  const BUSY = [
+    { name: 'Plenty of seats', c: '#2f6fb8' }, { name: 'Some seats free', c: '#4f98e6' },
+    { name: 'Busy', c: '#8cc0f5' }, { name: 'Very busy', c: '#dcecff' },
+  ];
+  const band = pct => (pct <= 29 ? 0 : pct <= 59 ? 1 : pct <= 84 ? 2 : 3);
+  // A bar split by how many trains are at each busy level.
+  function busyBar(bands) {
+    const n = bands.reduce((a, b) => a + b, 0);
+    if (!n) return '<div class="xp-bar empty"></div>';
+    return `<div class="xp-bar" role="img" aria-label="${bands.map((c, i) => `${c} ${BUSY[i].name.toLowerCase()}`).join(', ')}">${
+      bands.map((c, i) => (c ? `<span style="flex:${c};background:${BUSY[i].c}" title="${c} ${esc(BUSY[i].name.toLowerCase())}"></span>` : '')).join('')}</div>`;
+  }
+  function openOnMap(id) {
+    if (!id || !window.trainTracker) return;
+    close();
+    window.trainTracker.focusTrain(id);
+  }
+
   let data = null, tab = 'overview', timer = null, stations = null;
   const overlay = $('stats');
 
@@ -572,7 +591,7 @@
     const todayRow = d.days.find(x => x.day === d.today);
     const P = data.passengers && data.passengers.modes.find(m => m.key === (key === 'elizabeth' ? 'elizabeth' : key === 'dlr' ? 'dlr' : ['liberty', 'lioness', 'mildmay', 'suffragette', 'weaver', 'windrush'].includes(key) ? 'overground' : '__'));
     holder.appendChild(tiles([
-      { label: 'Trains running now', value: latest == null ? '–' : num(latest), note: todayRow && todayRow.peak ? `most today: ${todayRow.peak}` : '' },
+      { label: 'Trains running now', value: d.live ? num(d.live.trains) : latest == null ? '–' : num(latest), note: todayRow && todayRow.peak ? `most today: ${todayRow.peak}` : '' },
       { label: 'Below good service today', value: todayRow && todayRow.badMin != null ? num(todayRow.badMin) : '0', unit: ' min' },
       d.boarders ? { label: 'Boardings today (estimate)', value: `~${compact(d.boarders.today)}`,
         note: `${compact(d.boarders.values[d.boarders.values.length - 1])} a year (${d.boarders.latestYear}/${String(d.boarders.latestYear + 1).slice(2)})${d.boarders.shared ? ', shared with the Circle and H&C' : ''}` }
@@ -584,6 +603,56 @@
     const grid = document.createElement('div');
     grid.className = 'st-grid';
     holder.appendChild(grid);
+    const lineCol = colour === '#000000' ? '#c9ced2' : colour;
+
+    // ---- right now: the trains on it and how full they are ----
+    const L = d.live;
+    if (L && L.trains) {
+      const lvAvg = L.avgPct != null ? BUSY[band(L.avgPct)].name.toLowerCase() : null;
+      const box = document.createElement('div');
+      box.innerHTML = `<p class="xp-say">${num(L.trains)} train${L.trains === 1 ? '' : 's'} running, ${num(L.moving)} on the move.
+          ${L.withLoad ? `Passenger figures for ${L.withLoad}${L.live ? ` (${L.live} live from the train)` : ''}: on average <b>${esc(lvAvg)}</b>${
+            L.people ? `, about <b>${num(L.people)}</b> people aboard the ones counted` : ''}.` : 'No passenger figures for its trains right now.'}</p>
+        ${busyBar(L.bands)}
+        <div class="st-legend">${BUSY.map((b, i) => `<span><i style="background:${b.c}"></i>${b.name} <b>${L.bands[i]}</b></span>`).join('')}</div>`;
+      const withB = L.list.filter(t => t.pct != null).slice(0, 12);
+      if (withB.length) {
+        const sub = document.createElement('div');
+        sub.className = 'xp-sub';
+        box.appendChild(sub);
+        requestAnimationFrame(() => barChart(sub, {
+          rows: withB.map(t => ({
+            id: t.id, value: t.pct, parts: [t.pct], color: BUSY[band(t.pct)].c,
+            label: `${t.hc}  ${t.to ? `${t.from} → ${t.to}` : `at ${t.from || '?'}`}`,
+            tip: `<b>${esc(t.hc)}</b> ${t.people != null ? `about ${num(t.people)} people, ` : ''}${t.pct}% of seats${t.live ? ' (live)' : ' (usual)'}<br><span>${
+              esc(t.to ? `${t.from} → ${t.to}` : `At ${t.from}`)}${t.dest ? ` · to ${esc(t.dest)}` : ''}. Click to see it on the map.</span>`,
+          })),
+          fmt: v => `${v}%`, colors: [C.blue], onClick: r => openOnMap(r.id),
+        }));
+      }
+      grid.appendChild(card('Right now', 'Its trains by how busy they are, busiest first. Click a train to see it on the map.', box,
+        { head: ['Train', 'Where', '% of seats', 'People', 'Figure'], rows: L.list.map(t => [t.hc, t.to ? `${t.from} → ${t.to}` : `At ${t.from || '?'}`, t.pct ?? '–', t.people ?? '–', t.pct == null ? '–' : t.live ? 'live' : 'usual']) }, 'wide'));
+    }
+
+    if (d.stretches && d.stretches.length) {
+      const prof = d.profile;
+      grid.appendChild(card('Busiest stretches at this hour', `People on each train, usually, at ${String(prof ? prof.hour : '').padStart(2, '0')}:00 on ${esc(prof ? prof.day : 'this day')} (TfL NUMBAT counts)${prof && prof.seats ? `. Trains have roughly ${prof.seats} seats.` : ''}`,
+        host => barChart(host, {
+          rows: d.stretches.map(x => ({ label: `${x.from} → ${x.to}`, value: x.people, parts: [x.people],
+            tip: `<b>about ${num(x.people)} people</b> per train<br><span>${esc(x.from)} → ${esc(x.to)}</span>` })),
+          fmt: v => num(v), colors: [lineCol],
+        }),
+        { head: ['From', 'To', 'Direction', 'People per train'], rows: d.stretches.map(x => [x.from, x.to, x.dir, x.people]) }));
+    }
+    if (d.profile && d.profile.values.some(v => v != null)) {
+      const prof = d.profile;
+      grid.appendChild(card('How full its trains usually are', `Average people per train across the line, hour by hour on ${esc(prof.day)}. Now: ${String(prof.hour).padStart(2, '0')}:00.`,
+        host => columnChart(host, { values: prof.values, minTop: 10, color: lineCol, fmt: v => num(Math.round(v)),
+          ticks: i => (i % 4 === 0 ? `${String(prof.hours[i]).padStart(2, '0')}` : null),
+          label: i => `people per train at ${String(prof.hours[i]).padStart(2, '0')}:00${prof.hours[i] === prof.hour ? ' (now)' : ''}` }),
+        { head: ['Hour', 'People per train'], rows: prof.hours.map((h, i) => [`${String(h).padStart(2, '0')}:00`, prof.values[i] ?? '–']) }));
+    }
+
     grid.appendChild(card('Trains running through the day', 'Counted every five minutes',
       hist.length >= 2 ? host => lineChart(host, { series: [{ name: 'Trains', color: colour === '#000000' ? '#9c9c9c' : colour, points: hist.map(h => [h[0], h[1]]) }], from: mid, to: now, yFmt: v => num(Math.round(v)), wash: true })
         : empty('Building up through the day.'),
@@ -652,22 +721,37 @@
     grid.className = 'st-grid';
     el.appendChild(grid);
 
+    // The explorer: one tile per line with its service, trains running now
+    // and how busy they are. Each opens the line's own page.
+    const live = data.londonLive || {};
     const board = document.createElement('div');
-    board.className = 'st-board';
+    board.className = 'st-xplore';
     board.innerHTML = lines.map(l => {
       const lv = level(l.severity);
-      return `<div class="st-line ${lv} go" data-line="${esc(l.id)}" role="button" tabindex="0" title="Open ${esc(l.name)}">
-        <i style="background:${TFL_COLOUR[l.id] || '#888'}"></i>
-        <span class="nm">${esc(l.name)}</span>
-        <span class="stt"><b style="background:${S[lv]}" aria-hidden="true">${ICON[lv]}</b>${esc(l.status)}</span>
-        ${l.reason && lv !== 'good' ? `<span class="why">${esc(l.reason)}</span>` : ''}</div>`;
+      const L = live[l.id];
+      const avg = L && L.avgPct != null ? BUSY[band(L.avgPct)] : null;
+      return `<div class="st-xp ${lv}" data-line="${esc(l.id)}" role="button" tabindex="0" title="Open ${esc(l.name)}" style="--c:${TFL_COLOUR[l.id] || '#888'}">
+        <div class="xp-top"><span class="nm">${esc(l.name)}</span>
+          <span class="stt"><b style="background:${S[lv]}" aria-hidden="true">${ICON[lv]}</b>${esc(l.status)}</span></div>
+        <div class="xp-nums">
+          <div><b>${L ? num(L.trains) : '–'}</b><span>trains now</span></div>
+          <div>${avg ? `<b class="lv"><i style="background:${avg.c}"></i>${esc(avg.name)}</b><span>${
+            L.people ? `~${num(L.people)} aboard` : `${L.avgPct}% of seats`}, ${L.withLoad} counted</span>` : '<b class="lv none">–</b><span>no passenger figures</span>'}</div>
+        </div>
+        ${busyBar(L ? L.bands : [0, 0, 0, 0])}
+        ${l.reason && lv !== 'good' ? `<p class="why">${esc(l.reason)}</p>` : ''}
+      </div>`;
     }).join('');
     for (const b of board.querySelectorAll('[data-line]')) {
       const open = () => { lineView = `tfl-${b.dataset.line}`; render(); $('st-content').scrollTop = 0; };
       b.onclick = open;
-      b.onkeydown = e => { if (e.key === 'Enter') open(); };
+      b.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } };
     }
-    grid.appendChild(card('Status now', 'From TfL · click a line for its own page', board, null, 'wide'));
+    grid.appendChild(card('Line explorer', 'Service from TfL, trains and how busy they are right now. Open a line to dig in.', board, {
+      head: ['Line', 'Status', 'Trains now', 'Average busy', 'People aboard (counted)'],
+      rows: lines.map(l => { const L = live[l.id]; return [l.name, l.status, L ? L.trains : '–', L && L.avgPct != null ? BUSY[band(L.avgPct)].name : '–', L && L.people ? L.people : '–']; }),
+    }, 'wide'));
+
 
     // Today's record: one strip per line, coloured by status, with how long
     // each spent at less than good service.
