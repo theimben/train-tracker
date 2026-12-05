@@ -715,6 +715,11 @@ class DarwinStore {
         arrEst: at(B.arr.et),
         cancelled: !!(t.cancelled || A.cancelled || B.cancelled),
         terminated: !!t.terminated,
+        depEst: at(A.dep.et),
+        plat: A.plat || '',
+        load: t.loading && Number.isFinite(t.loading.pct) ? t.loading.pct : null,
+        loadTyp: t.loading ? null : this.typicalAt(t, [A.tpl], A.ptd),
+        reason: t.cancelled || A.cancelled || B.cancelled ? (t.cancelReason || '') : (t.lateReason || ''),
       });
     }
     return out;

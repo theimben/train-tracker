@@ -36,12 +36,15 @@ class Stats {
     this.routes = [];
     this.tfl = { at: 0, lines: [] };
     this.tflDay = {};                         // line -> [[t, severity], ...] for today
+    this.alerts = null;                       // { topic, sent: { key: time } }
+    this.reasons = null;                      // set by the server: code -> words
     try { this.stations = JSON.parse(fs.readFileSync(stationsFile, 'utf8')); } catch { this.stations = []; }
     try {
       const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
       this.history = doc.history || [];
       this.routes = doc.routes || [];
       this.tflDay = doc.tflDay || {};
+      this.alerts = doc.alerts || null;
     } catch { /* first run */ }
     for (const r of this.routes) {
       this.resolve(r);
@@ -58,8 +61,9 @@ class Stats {
       const tmp = `${this.file}.tmp`;
       fs.writeFileSync(tmp, JSON.stringify({
         history: this.history,
-        routes: this.routes.map(({ from, to, id, records }) => ({ from, to, id, records })),
+        routes: this.routes.map(({ from, to, id, records, alert }) => ({ from, to, id, records, alert })),
         tflDay: this.tflDay,
+        alerts: this.alerts,
       }));
       fs.renameSync(tmp, this.file);
     } catch (e) { this.log.error(`stats save: ${e.message}`); }
@@ -279,17 +283,112 @@ class Stats {
         } else if (j.depSched && j.depSched > now - 3 * 3600e3 && j.depSched < now + 3 * 3600e3) {
           r.upcoming.push({
             rid: j.rid, hc: j.hc, toc: j.toc, dep: j.depSched, arr: j.arrSched,
-            depAct: j.depAct, arrEst: j.arrEst, cancelled: j.cancelled,
+            depAct: j.depAct, arrEst: j.arrEst, depEst: j.depEst, cancelled: j.cancelled,
+            plat: j.plat, load: j.load, loadTyp: j.loadTyp, reason: j.reason,
           });
         }
       }
       r.upcoming.sort((a, b) => a.dep - b.dep);
+      this.checkAlerts(r, now);
       const cutoff = now - ROUTE_DAYS * 86400e3;
       const before = r.records.length;
       r.records = r.records.filter(x => (x.arr || x.dep || now) >= cutoff);
       if (r.records.length !== before) changed = true;
     }
     if (changed) this.save();
+  }
+
+  // ---- phone alerts -------------------------------------------------------
+  // Sent with ntfy (ntfy.sh): a free app that shows notifications sent to a
+  // "topic". The topic is a long random name made here, so only someone who
+  // knows it receives the alerts.
+
+  setupAlerts() {
+    if (!this.alerts) {
+      this.alerts = { topic: `uk-trains-${require('crypto').randomBytes(9).toString('hex')}`, sent: {} };
+      this.save();
+    }
+    return this.alerts;
+  }
+
+  // Per route: on/off, a time window for the departure ("07:00"-"09:30"),
+  // and weekdays only.
+  setRouteAlert(id, a) {
+    const r = this.routes.find(x => x.id === id);
+    if (!r) return { error: 'No such route' };
+    const hm = v => (/^\d{1,2}:\d{2}$/.test(String(v || '')) ? String(v) : null);
+    r.alert = { on: !!a.on, from: hm(a.from), to: hm(a.to), weekdays: !!a.weekdays, busy: a.busy !== false };
+    if (r.alert.on) this.setupAlerts();
+    this.save();
+    return { ok: true, alert: r.alert };
+  }
+
+  async notify(title, body, tags = 'train', priority = 'default') {
+    if (!this.alerts) return { error: 'Alerts are not set up' };
+    try {
+      const r = await fetch(`https://ntfy.sh/${this.alerts.topic}`, {
+        method: 'POST', body,
+        headers: { Title: title, Tags: tags, Priority: priority, ...(this.siteUrl ? { Click: this.siteUrl } : {}) },
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return { ok: true };
+    } catch (e) {
+      this.log.error(`ntfy: ${e.message}`);
+      return { error: e.message };
+    }
+  }
+
+  inWindow(a, dep) {
+    const p = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+      .formatToParts(new Date(dep)).reduce((o, x) => (o[x.type] = x.value, o), {});
+    if (a.weekdays && (p.weekday === 'Sat' || p.weekday === 'Sun')) return false;
+    const m = +p.hour * 60 + +p.minute;
+    const toMin = v => { const [h, mm] = v.split(':').map(Number); return h * 60 + mm; };
+    if (a.from && m < toMin(a.from)) return false;
+    if (a.to && m > toMin(a.to)) return false;
+    return true;
+  }
+
+  // Trains leaving within the next hour: alert once each for cancelled,
+  // delayed five minutes or more (and again if it gets much worse), and,
+  // if asked, very busy.
+  checkAlerts(r, now) {
+    const a = r.alert;
+    if (!a || !a.on || !this.alerts) return;
+    const sent = this.alerts.sent || (this.alerts.sent = {});
+    for (const k of Object.keys(sent)) if (now - sent[k] > 24 * 3600e3) delete sent[k];
+    const hhmm = t => new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' });
+    const why = j => {
+      const c = String(j.reason || '');
+      const words = c && this.reasons && (j.cancelled ? this.reasons.cancel[c] : this.reasons.late[c]);
+      return words ? `\n${words.replace(/^This (train|service) has been /i, '').replace(/^./, x => x.toUpperCase())}.` : '';
+    };
+    for (const j of r.upcoming) {
+      if (!j.dep || j.dep < now - 5 * 60e3 || j.dep > now + 60 * 60e3 || j.depAct) continue;
+      if (!this.inWindow(a, j.dep)) continue;
+      const name = `${hhmm(j.dep)} ${r.from} to ${r.to}`;
+      const send = (key, title, body, tags, pr) => {
+        if (sent[key]) return;
+        sent[key] = now;
+        this.notify(title, body, tags, pr);
+      };
+      if (j.cancelled) {
+        send(`${j.rid}|c`, `Cancelled: ${name}`, `The ${name} (${j.toc || 'train'}) is cancelled.${why(j)}`, 'x', 'high');
+        continue;
+      }
+      const late = j.depEst && j.dep ? Math.round((j.depEst - j.dep) / 60000) : 0;
+      if (late >= 5) {
+        const band = late >= 30 ? 30 : late >= 15 ? 15 : 5;
+        send(`${j.rid}|l${band}`, `${late} min late: ${name}`,
+          `Expected to leave at ${hhmm(j.depEst)}${j.plat ? ` from platform ${j.plat}` : ''}.${why(j)}`, 'warning', band >= 15 ? 'high' : 'default');
+      }
+      const load = Number.isFinite(j.load) ? j.load : j.loadTyp ? j.loadTyp.pct : null;
+      if (a.busy && load != null && load >= 85) {
+        send(`${j.rid}|b`, `Very busy: ${name}`,
+          `${Number.isFinite(j.load) ? `It's ${load}% full right now` : `It's usually ${load}% full at this time`}. You may have to stand.`, 'busts_in_silhouette', 'low');
+      }
+    }
   }
 
   // ---- for the page ---------------------------------------------------------
@@ -300,9 +399,10 @@ class Stats {
       history: this.history.filter(h => h.t >= Date.now() - 36 * 3600e3),
       tfl: { at: this.tfl.at, lines: this.tfl.lines, day: this.tflDay },
       routes: this.routes.map(r => ({
-        id: r.id, from: r.from, to: r.to,
+        id: r.id, from: r.from, to: r.to, alert: r.alert || null,
         records: r.records, upcoming: r.upcoming || [],
       })),
+      alerts: this.alerts ? { topic: this.alerts.topic } : null,
       onTimeMinutes: ON_TIME_MIN,
     };
   }

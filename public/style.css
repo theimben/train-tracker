@@ -507,3 +507,16 @@ footer .credit { font-size: 11px; opacity: 0.85; }
 .tflb > p { margin: 10px 0 2px; font-weight: 600; font-size: 13px; display: flex; align-items: center; gap: 7px; }
 .tflb > p i { width: 12px; height: 4px; border-radius: 2px; background: var(--c); }
 .d-foot { margin-top: 10px; font-size: 11px; color: #6b7280; }
+
+/* Phone alerts in the stats page. */
+.st-alerts { margin-bottom: 14px; }
+.st-go { font: inherit; font-size: 14px; font-weight: 600; color: #fff; background: #338ced; border: 0; border-radius: 8px; padding: 9px 16px; cursor: pointer; }
+.st-steps { margin: 4px 0 6px; padding-left: 20px; font-size: 13px; line-height: 1.9; color: var(--st-ink); }
+.st-topic { font-size: 13px; background: #22262c; border: 1px solid var(--st-axis); border-radius: 6px; padding: 2px 7px; user-select: all; }
+.st-mini { font: inherit; font-size: 12px; color: var(--st-ink); background: #2b3038; border: 1px solid var(--st-axis); border-radius: 6px; padding: 2px 9px; cursor: pointer; }
+.st-fine { font-size: 11px; color: var(--st-ink2); margin: 4px 0 0; }
+.st-alert-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0 0 12px; padding: 10px 14px;
+  background: var(--st-card); border: 1px solid var(--st-ring); border-radius: 12px; font-size: 13px; color: var(--st-ink2); }
+.st-alert-row input[type=time] { font: inherit; color: var(--st-ink); background: #22262c; border: 1px solid var(--st-axis); border-radius: 6px; padding: 3px 6px; }
+.st-alert-row .sw { color: var(--st-ink); display: inline-flex; align-items: center; gap: 6px; }
+.st-saved { font-size: 12px; color: #0aac23; }

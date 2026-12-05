@@ -599,6 +599,33 @@
       } catch { msg.textContent = 'Could not reach the server.'; }
     };
 
+    // Phone alerts, through the free ntfy app.
+    const al = document.createElement('section');
+    al.className = 'st-card st-alerts';
+    if (!data.alerts) {
+      al.innerHTML = `<header><div><h3>Phone alerts</h3><p>Get a notification when a train on one of your routes is cancelled, running late or very busy.</p></div></header>
+        <button type="button" class="st-go">Set up phone alerts</button>`;
+      al.querySelector('button').onclick = async () => { await fetch('/api/stats/alerts/setup', { method: 'POST' }); load(); };
+    } else {
+      al.innerHTML = `<header><div><h3>Phone alerts</h3><p>Sent through <b>ntfy</b>, a free notification app.</p></div></header>
+        <ol class="st-steps">
+          <li>Install <b>ntfy</b> on your phone (App Store or Google Play).</li>
+          <li>In the app, tap <b>+</b> and subscribe to this topic, leaving the server as ntfy.sh:
+            <code class="st-topic">${esc(data.alerts.topic)}</code> <button type="button" class="st-mini" data-copy>Copy</button></li>
+          <li>Switch alerts on for a route below, then <button type="button" class="st-mini" data-test>Send a test</button></li>
+        </ol>
+        <p class="st-msg" role="status"></p>
+        <p class="st-fine">Anyone who knows the topic name can see these alerts, so keep it to yourself.</p>`;
+      al.querySelector('[data-copy]').onclick = () => navigator.clipboard && navigator.clipboard.writeText(data.alerts.topic);
+      al.querySelector('[data-test]').onclick = async () => {
+        const m = al.querySelector('.st-msg');
+        m.textContent = 'Sending…';
+        const r = await fetch('/api/stats/alerts/test', { method: 'POST' }).catch(() => null);
+        m.textContent = r && r.ok ? 'Sent. It should arrive on your phone in a few seconds.' : 'Could not send. Try again in a minute.';
+      };
+    }
+    el.appendChild(al);
+
     if (!data.routes.length) {
       el.appendChild(empty('Pick two stations above to start recording how the trains between them actually run: every journey’s delay, cancellations, and which times of day are worst. The record starts now and builds up day by day (kept for 60 days).'));
       return;
@@ -617,6 +644,26 @@
       box.className = 'st-route';
       box.innerHTML = `<header><h3>${esc(r.from)} <span>→</span> ${esc(r.to)}</h3>
         <button type="button" class="st-del" title="Stop tracking this route">Remove</button></header>`;
+      // This route's alert settings.
+      const a = r.alert || { on: false, from: '', to: '', weekdays: true, busy: true };
+      const ar = document.createElement('form');
+      ar.className = 'st-alert-row';
+      ar.innerHTML = `<label class="sw"><input type="checkbox" name="on" ${a.on ? 'checked' : ''}> Alert me about this route</label>
+        <label>Leaving between <input type="time" name="from" value="${esc(a.from || '')}"></label>
+        <label>and <input type="time" name="to" value="${esc(a.to || '')}"></label>
+        <label class="sw"><input type="checkbox" name="weekdays" ${a.weekdays ? 'checked' : ''}> Weekdays only</label>
+        <label class="sw"><input type="checkbox" name="busy" ${a.busy !== false ? 'checked' : ''}> Include very busy trains</label>
+        <span class="st-saved" aria-live="polite"></span>`;
+      ar.onchange = async () => {
+        const f = ar.elements;
+        const body = { on: f.on.checked, from: f.from.value, to: f.to.value, weekdays: f.weekdays.checked, busy: f.busy.checked };
+        const out = await fetch(`/api/stats/routes/${encodeURIComponent(r.id)}/alert`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(x => x.json()).catch(() => ({}));
+        ar.querySelector('.st-saved').textContent = out.ok ? 'Saved' : 'Not saved';
+        if (out.ok && body.on && !data.alerts) load();
+      };
+      box.appendChild(ar);
+
       box.querySelector('.st-del').onclick = async () => {
         if (!confirm(`Stop tracking ${r.from} → ${r.to}? Its record will be deleted.`)) return;
         await fetch(`/api/stats/routes/${encodeURIComponent(r.id)}`, { method: 'DELETE' });

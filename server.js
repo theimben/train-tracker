@@ -184,6 +184,8 @@ const stats = new Stats({
   log,
 });
 const statsTrains = () => [...lastSent.values()];
+stats.reasons = reasons.data;
+stats.siteUrl = process.env.SITE_URL || '';
 setTimeout(() => stats.sample(statsTrains(), stores.darwin), 60 * 1000);
 setInterval(() => stats.sample(statsTrains(), stores.darwin), Stats.SAMPLE_MS);
 setInterval(() => stats.trackRoutes(stores.darwin), 60 * 1000);
@@ -460,6 +462,28 @@ const server = http.createServer((req, res) => {
         out = stats.addRoute(String(from || ''), String(to || ''));
         if (out.ok) stats.trackRoutes(stores.darwin);
       } catch { out = { error: 'Bad request' }; }
+      res.writeHead(out.ok ? 200 : 400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(out));
+    });
+    return;
+  }
+  // Phone alerts: set up (makes the topic), test, and each route's settings.
+  if (p === '/api/stats/alerts/setup' && req.method === 'POST') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ topic: stats.setupAlerts().topic }));
+  }
+  if (p === '/api/stats/alerts/test' && req.method === 'POST') {
+    stats.notify('Test alert', 'Alerts from your train tracker will look like this.', 'train')
+      .then(out => { res.writeHead(out.ok ? 200 : 502, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(out)); });
+    return;
+  }
+  const alertMatch = p.match(/^\/api\/stats\/routes\/([^/]+)\/alert$/);
+  if (alertMatch && req.method === 'POST') {
+    let body = '';
+    req.on('data', c => { body += c; if (body.length > 2000) req.destroy(); });
+    req.on('end', () => {
+      let out;
+      try { out = stats.setRouteAlert(decodeURIComponent(alertMatch[1]), JSON.parse(body || '{}')); } catch { out = { error: 'Bad request' }; }
       res.writeHead(out.ok ? 200 : 400, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(out));
     });
