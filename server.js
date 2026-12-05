@@ -340,7 +340,7 @@ const busyBand = pct => (pct <= 29 ? 0 : pct <= 59 ? 1 : pct <= 84 ? 2 : 3);
 function londonLive(withTrains = null) {
   const by = {};
   const add = (line, t) => {
-    const e = by[line] || (by[line] = { trains: 0, moving: 0, withLoad: 0, live: 0, pctSum: 0, people: 0, bands: [0, 0, 0, 0], list: [] });
+    const e = by[line] || (by[line] = { trains: 0, moving: 0, withLoad: 0, live: 0, pctSum: 0, people: 0, peopleN: 0, bands: [0, 0, 0, 0], list: [] });
     e.trains++;
     if (t.to) e.moving++;
     const live = Number.isFinite(t.load);
@@ -348,7 +348,7 @@ function londonLive(withTrains = null) {
     if (pct != null) {
       e.withLoad++; if (live) e.live++;
       e.pctSum += pct; e.bands[busyBand(pct)]++;
-      if (t.loadTyp && Number.isFinite(t.loadTyp.people) && !live) e.people += t.loadTyp.people;
+      if (t.loadTyp && Number.isFinite(t.loadTyp.people) && !live) { e.people += t.loadTyp.people; e.peopleN++; }
     }
     if (withTrains === line) {
       e.list.push({ id: t.id, hc: t.hc, pct, live, people: !live && t.loadTyp ? t.loadTyp.people ?? null : null,

@@ -612,7 +612,7 @@
       const box = document.createElement('div');
       box.innerHTML = `<p class="xp-say">${num(L.trains)} train${L.trains === 1 ? '' : 's'} running, ${num(L.moving)} on the move.
           ${L.withLoad ? `Passenger figures for ${L.withLoad}${L.live ? ` (${L.live} live from the train)` : ''}: on average <b>${esc(lvAvg)}</b>${
-            L.people ? `, about <b>${num(L.people)}</b> people aboard the ones counted` : ''}.` : 'No passenger figures for its trains right now.'}</p>
+            L.people ? `, and about <b>${num(L.people)}</b> people aboard the ${L.peopleN === L.withLoad ? 'ones counted' : `${num(L.peopleN)} with TfL's usual figures`}` : ''}.` : 'No passenger figures for its trains right now.'}</p>
         ${busyBar(L.bands)}
         <div class="st-legend">${BUSY.map((b, i) => `<span><i style="background:${b.c}"></i>${b.name} <b>${L.bands[i]}</b></span>`).join('')}</div>`;
       const withB = L.list.filter(t => t.pct != null).slice(0, 12);
@@ -736,7 +736,7 @@
         <div class="xp-nums">
           <div><b>${L ? num(L.trains) : '–'}</b><span>trains now</span></div>
           <div>${avg ? `<b class="lv"><i style="background:${avg.c}"></i>${esc(avg.name)}</b><span>${
-            L.people ? `~${num(L.people)} aboard` : `${L.avgPct}% of seats`}, ${L.withLoad} counted</span>` : '<b class="lv none">–</b><span>no passenger figures</span>'}</div>
+            L.people && L.peopleN === L.withLoad ? `~${num(L.people)} aboard` : `${L.avgPct}% of seats`}, ${L.withLoad} counted</span>` : '<b class="lv none">–</b><span>no passenger figures</span>'}</div>
         </div>
         ${busyBar(L ? L.bands : [0, 0, 0, 0])}
         ${l.reason && lv !== 'good' ? `<p class="why">${esc(l.reason)}</p>` : ''}
