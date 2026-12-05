@@ -574,8 +574,10 @@
     holder.appendChild(tiles([
       { label: 'Trains running now', value: latest == null ? '–' : num(latest), note: todayRow && todayRow.peak ? `most today: ${todayRow.peak}` : '' },
       { label: 'Below good service today', value: todayRow && todayRow.badMin != null ? num(todayRow.badMin) : '0', unit: ' min' },
-      P ? { label: `Journeys today (estimate${key !== 'elizabeth' && key !== 'dlr' ? ', whole Overground' : ''})`, value: `~${compact(P.today)}`, note: `${(P.n / 1e6).toLocaleString('en-GB', { maximumFractionDigits: 1 })}m a year (${P.period})` }
-        : { label: 'Journeys a day', value: '–', note: 'TfL does not publish a figure for each Underground line' },
+      d.boarders ? { label: 'Boardings today (estimate)', value: `~${compact(d.boarders.today)}`,
+        note: `${compact(d.boarders.values[d.boarders.values.length - 1])} a year (${d.boarders.latestYear}/${String(d.boarders.latestYear + 1).slice(2)})${d.boarders.shared ? ', shared with the Circle and H&C' : ''}` }
+        : P ? { label: `Journeys today (estimate${key !== 'elizabeth' && key !== 'dlr' ? ', whole Overground' : ''})`, value: `~${compact(P.today)}`, note: `${(P.n / 1e6).toLocaleString('en-GB', { maximumFractionDigits: 1 })}m a year (${P.period})` }
+          : { label: 'Journeys a day', value: '–', note: 'No published figure for this line' },
       { label: 'Stations reporting live', value: num(d.stations.length), note: d.stations.length ? `busiest now: ${d.stations[0].name}` : 'none right now' },
     ]));
 
@@ -604,6 +606,14 @@
       grid.appendChild(card('Stations busiest right now', "Live, as a share of each station's usual busiest",
         host => barChart(host, { rows: d.stations.slice(0, 15).map(x => ({ label: x.name, value: x.live, parts: [x.live] })), fmt: v => `${v}%`, colors: [C.aqua] }),
         { head: ['Station', 'Now'], rows: d.stations.map(x => [x.name, `${x.live}%`]) }));
+    }
+
+    if (d.boarders) {
+      const b = d.boarders;
+      grid.appendChild(card('Passengers by year', `Times someone boarded the line each financial year, from TfL's NUMBAT counts${b.shared ? ' (Circle and Hammersmith & City counted together)' : ''}. The dip is the pandemic.`,
+        host => columnChart(host, { values: b.values, minTop: 1, color: colour === '#000000' ? '#9c9c9c' : colour, fmt: v => compact(v),
+          ticks: i => `${String(b.years[i]).slice(2)}/${String(b.years[i] + 1).slice(2)}`, label: i => `boardings in ${b.years[i]}/${String(b.years[i] + 1).slice(2)}` }),
+        { head: ['Year', 'Boardings'], rows: b.years.map((y, i) => [`${y}/${String(y + 1).slice(2)}`, b.values[i] == null ? '–' : b.values[i].toLocaleString('en-GB')]) }));
     }
 
     const days = d.days.slice(-14);

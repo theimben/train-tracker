@@ -307,7 +307,21 @@ class Stats {
         return { name: s.name.replace(/\s+Underground Station$/i, ''), live: lv ? lv.pct : null };
       }).filter(s => s.live != null).sort((a, b) => b.live - a.live);
     }
-    return { id, key, status, history, days, stations, curve, today };
+    // TfL's yearly boarders for the line (NUMBAT), and today's share of the
+    // latest year, weighted for the day of the week.
+    let boarders = null;
+    try {
+      const nb = this.numbat || (this.numbat = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', 'numbat-boarders.json'), 'utf8')));
+      const ln = nb.lines[key];
+      if (ln) {
+        const last = ln.values[ln.values.length - 1];
+        const dow = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(
+          new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', weekday: 'short' }).format(new Date()));
+        boarders = { name: ln.name, shared: ln.shared, years: nb.years, values: ln.values, latestYear: nb.years[nb.years.length - 1],
+          perDay: Math.round(last / 365), today: Math.round((last / 365) * DOW[dow]), source: nb.source };
+      }
+    } catch { /* no file */ }
+    return { id, key, status, history, days, stations, curve, today, boarders };
   }
 
   // ---- routes someone has asked to track --------------------------------

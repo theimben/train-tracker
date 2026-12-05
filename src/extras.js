@@ -1,6 +1,6 @@
 // The extra data products: three more Kafka streams (train allocation and
-// consist, Train Describer, RTPPM) and three web APIs (Knowledgebase
-// incidents and stations, temporary speed restrictions).
+// consist, Train Describer, RTPPM) and two web APIs (Knowledgebase
+// incidents and stations).
 //
 // Each one is switched on by its settings in the environment. Everything
 // that arrives is counted and a few raw messages are kept, so its format can
@@ -18,8 +18,6 @@ const APIS = [
     url: 'https://api1.raildata.org.uk/1010-knowlegebase-incidents-xml-feed1_0/incidents.xml' },
   { key: 'kbstations', label: 'Knowledgebase stations', env: 'KB_STATIONS_KEY', everyMin: 24 * 60,
     url: 'https://api1.raildata.org.uk/1010-knowlegebase-stations-xml-feed1_1/4.0/stations-SW.xml' },
-  { key: 'tsr', label: 'Temporary speed restrictions', env: 'TSR_KEY', everyMin: 6 * 60,
-    url: 'https://api1.raildata.org.uk/1427-tsr_api_1_0/Scripts/tsr_endpoint.php' },
 ];
 
 const KEEP_FIRST = 25, KEEP_LAST = 25, SAMPLE_CHARS = 20000;
