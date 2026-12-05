@@ -119,6 +119,10 @@ if (DEMO) {
 // The extra data products (consist, TD, RTPPM, Knowledgebase, TSR).
 const extras = new Extras({ log });
 const consist = new ConsistStore({ log });
+const CONSIST_FILE = path.join(__dirname, 'data', 'state', 'consist.json');
+consist.load(CONSIST_FILE);
+setInterval(() => consist.save(CONSIST_FILE), 5 * 60e3);
+for (const sig of ['SIGTERM', 'SIGINT']) process.once(sig, () => consist.save(CONSIST_FILE));
 extras.on('consist', xml => consist.ingest(xml));
 const rtppm = new Rtppm();
 extras.on('rtppm', text => rtppm.ingest(text));

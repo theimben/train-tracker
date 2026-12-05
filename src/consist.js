@@ -91,6 +91,21 @@ class ConsistStore {
     }
   }
 
+  // Kept on disk so an update or restart does not lose what has been sent
+  // (allocations mostly arrive once, the day before).
+  save(file) {
+    try {
+      require('fs').writeFileSync(`${file}.tmp`, JSON.stringify([...this.byKey]));
+      require('fs').renameSync(`${file}.tmp`, file);
+    } catch (e) { this.log.error(`consist save: ${e.message}`); }
+  }
+  load(file) {
+    try {
+      const cutoff = new Date(Date.now() - 36 * 3600e3).toISOString().slice(0, 10);
+      for (const [k, v] of JSON.parse(require('fs').readFileSync(file, 'utf8'))) if (k.split('|')[1] >= cutoff) this.byKey.set(k, v);
+    } catch { /* first run */ }
+  }
+
   get(hc, date, tpl, hhmm) { return this.byKey.get(ConsistStore.key(hc, date, tpl, hhmm)) || null; }
 
   summary() { return { services: this.byKey.size, messages: this.count }; }
