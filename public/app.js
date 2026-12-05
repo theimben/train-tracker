@@ -262,26 +262,54 @@
   }
   map.on('dragstart', () => { if (followId) follow(null); });
 
-  function tick() {
+  // Drawing. Positions are worked out every screen frame (up to ~30 a
+  // second) rather than five times a second, and a marker glides to where
+  // it should be instead of jumping: when a report corrects a train's
+  // position it eases there over about a second. A big jump (back to a tab
+  // left in the background, or a new snapshot) is taken straight away.
+  const GLIDE_S = 0.35;           // time constant of the ease
+  const SNAP_PX = 160;            // further than this, just jump
+  let lastFrame = 0;
+  function frame(ts) {
+    requestAnimationFrame(frame);
+    if (ts - lastFrame < 30) return;          // about 30 frames a second is plenty
+    const dt = Math.min(1, (ts - (lastFrame || ts)) / 1000);
+    lastFrame = ts;
     const at = now();
-    if (followId && followId === selectedId) {
-      const e = trains.get(followId);
-      if (e) {
-        const p = position(e, at);
-        const c = map.latLngToContainerPoint(p), m = map.getSize().divideBy(2);
-        if (Math.abs(c.x - m.x) > 1 || Math.abs(c.y - m.y) > 1) map.panTo(p, { animate: false });
-      }
-    }
+    const k = 1 - Math.exp(-dt / GLIDE_S);
     const bounds = map.getBounds().pad(0.2);
     for (const entry of trains.values()) {
       const marker = entry.marker;
-      if (!trainLayer.hasLayer(marker)) continue;
+      if (!trainLayer.hasLayer(marker)) { entry.shown = null; continue; }
       const p = position(entry, at);
-      if (bounds.contains(p) || bounds.contains(marker.getLatLng())) marker.setLatLng(p);
+      const cur = entry.shown;
+      if (!bounds.contains(p) && !(cur && bounds.contains(cur))) { entry.shown = p; continue; }
+      let next = p;
+      if (cur) {
+        const a = map.latLngToContainerPoint(cur), b = map.latLngToContainerPoint(p);
+        const d = a.distanceTo(b);
+        if (d < 0.15) continue;                        // nothing visible to do
+        if (d < SNAP_PX) next = [cur[0] + (p[0] - cur[0]) * k, cur[1] + (p[1] - cur[1]) * k];
+        // Close enough to be moving normally: stay on the line exactly.
+        if (d < 1.5) next = p;
+      }
+      entry.shown = next;
+      marker.setLatLng(next);
     }
-    if (selectedId) tickPanel();
+    if (followId && followId === selectedId) {
+      const e = trains.get(followId);
+      if (e && e.shown) {
+        const c = map.latLngToContainerPoint(e.shown), m = map.getSize().divideBy(2);
+        if (Math.abs(c.x - m.x) > 0.5 || Math.abs(c.y - m.y) > 0.5) map.panTo(e.shown, { animate: false });
+      }
+    }
   }
-  setInterval(tick, FRAME_MS);
+  requestAnimationFrame(frame);
+  // The panel's text only needs a few updates a second.
+  setInterval(() => { if (selectedId) tickPanel(); }, FRAME_MS);
+  // Zooming moves every marker on screen at once: put them straight where
+  // they belong rather than gliding.
+  map.on('zoomstart', () => { for (const e of trains.values()) e.shown = null; });
 
   map.on('zoomend', () => {
     const r = radius();
