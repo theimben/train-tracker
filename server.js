@@ -29,6 +29,7 @@ const { ConsistStore } = require('./src/consist');
 const { Rtppm } = require('./src/rtppm');
 const { Incidents } = require('./src/incidents');
 const { KbStations } = require('./src/kbstations');
+const { TrainDescriber } = require('./src/td');
 const crypto = require('crypto');
 const { TrackNetwork } = require('./src/track');
 const { Lines } = require('./src/lines');
@@ -129,6 +130,11 @@ extras.on('rtppm', text => rtppm.ingest(text));
 const incidents = new Incidents();
 extras.on('incidents', xml => incidents.ingest(xml));
 const kbStations = new KbStations({ extras });
+const td = new TrainDescriber({
+  onEvent: (hc, stanox, event, at, plat) => (stores.trust ? stores.trust.tdEvent(hc, stanox, event, at, plat) : false),
+  log,
+});
+extras.on('td', text => td.ingest(text));
 if (stores.darwin) stores.darwin.consist = consist;
 if (!DEMO) extras.start();
 
@@ -402,7 +408,7 @@ const server = http.createServer((req, res) => {
       };
     }
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ feed: FEED, feeds: FEEDS, merged: mergedSummary(), perFeed: per, extras: extras.summary(), consist: consist.summary(), rtppmAt: rtppm.latest && rtppm.latest.at, incidentsNow: incidents.current().length, typicalLoading: { files: typical.summary(), onMap: (() => { let live = 0, typ = 0; for (const t of lastSent.values()) { if (Number.isFinite(t.load)) live++; else if (t.loadTyp) typ++; } return { live, typical: typ }; })() }, tflRail: TFL_RAIL.map(g => ({ name: g.name, using: g.use || null, counts: g.counts || null })),
+    return res.end(JSON.stringify({ feed: FEED, feeds: FEEDS, merged: mergedSummary(), perFeed: per, extras: extras.summary(), consist: consist.summary(), td: td.summary(), rtppmAt: rtppm.latest && rtppm.latest.at, incidentsNow: incidents.current().length, typicalLoading: { files: typical.summary(), onMap: (() => { let live = 0, typ = 0; for (const t of lastSent.values()) { if (Number.isFinite(t.load)) live++; else if (t.loadTyp) typ++; } return { live, typical: typ }; })() }, tflRail: TFL_RAIL.map(g => ({ name: g.name, using: g.use || null, counts: g.counts || null })),
       wikipediaTitlesNotFound: wikiMisses() }, null, 2));
   }
   // Everything known about one train, fetched when the panel opens it. Kept

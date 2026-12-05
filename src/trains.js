@@ -173,6 +173,36 @@ class TrainStore {
     this.changed.add(t.id);
   }
 
+  // From the Train Describer: a train with this headcode has arrived at (or
+  // left) this STANOX. An arrival puts a train that was heading there into
+  // the station straight away; a departure just shows it is still about.
+  // Returns true if a train was updated.
+  tdEvent(headcode, stanox, event, at, platform) {
+    if (!/^[0-9][A-Z][0-9]{2}$/.test(headcode)) return false;
+    for (const t of this.trains.values()) {
+      if (t.headcode !== headcode || t.terminated) continue;
+      if (event === 'ARRIVAL' && t.to && t.to.stanox === stanox && (!t.lastReportAt || at > t.lastReportAt)) {
+        t.from = t.to;
+        t.to = null;
+        t.departedAt = null;
+        t.runTimeMs = 0;
+        t.event = 'ARRIVAL';
+        if (platform) t.platform = platform;
+        t.lastReportAt = at;
+        t.lastSeen = Date.now();
+        if (t.from.lat != null) { t.trail.push([t.from.lat, t.from.lon]); if (t.trail.length > TRAIL_LENGTH) t.trail.shift(); }
+        this.changed.add(t.id);
+        this.stats.tdArrivals = (this.stats.tdArrivals || 0) + 1;
+        return true;
+      }
+      if (event === 'DEPARTURE' && t.from && t.from.stanox === stanox && !t.to) {
+        t.lastSeen = Date.now();
+        return true;
+      }
+    }
+    return false;
+  }
+
   expire(now = Date.now()) {
     for (const [id, t] of this.trains) {
       const age = now - t.lastSeen;
