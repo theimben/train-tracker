@@ -85,13 +85,32 @@
 
   // How full a train is, where the operator publishes it. One blue, light
   // to dark; grey where there is no figure.
+  // One blue, dim to bright: on the dark map the busiest trains are the
+  // ones that stand out.
   const BUSY = [
-    { max: 29, name: 'Plenty of seats', c: '#9dc8f7' },
-    { max: 59, name: 'Some seats free', c: '#519ced' },
-    { max: 84, name: 'Busy', c: '#2370cd' },
-    { max: Infinity, name: 'Very busy', c: '#0e3d7e' },
+    { max: 29, name: 'Plenty of seats', c: '#2f6fb8' },
+    { max: 59, name: 'Some seats free', c: '#4f98e6' },
+    { max: 84, name: 'Busy', c: '#8cc0f5' },
+    { max: Infinity, name: 'Very busy', c: '#dcecff' },
   ];
-  const NO_LOAD = '#c3cad3';
+  const NO_LOAD = '#4a5b69';
+  // How busy a train is, for lists: a live count if there is one, otherwise
+  // the usual figure for this train or this stretch.
+  function busyOf(t) {
+    if (Number.isFinite(t.load)) return { pct: t.load, live: true };
+    const ty = t.loadTyp;
+    if (ty && Number.isFinite(ty.pct)) return { pct: ty.pct, live: false, people: ty.src === 'numbat' ? ty.people : null };
+    return null;
+  }
+  function busyCell(t) {
+    const b = busyOf(t);
+    if (!b) return '<span class="bzc none" title="No passenger figures for this train">–</span>';
+    const lv = busyLevel(b.pct);
+    const what = b.people != null ? `~${b.people.toLocaleString()}` : `${b.pct}%`;
+    const title = `${lv.name}: ${b.live ? 'live count from the train' : 'usual for this time'}, `
+      + (b.people != null ? `about ${b.people.toLocaleString()} people aboard` : `${b.pct}% of seats taken`);
+    return `<span class="bzc" title="${esc(title)}"><i class="${b.live ? 'live' : 'typ'}" style="--c:${lv.c}"></i>${what}</span>`;
+  }
   const busyLevel = pct => (Number.isFinite(pct) ? BUSY.find(b => pct <= b.max) : null);
   let colourBy = 'punctuality';
   try { if (localStorage.getItem('traintracker.colourby') === 'busy') colourBy = 'busy'; } catch { /* fine */ }
@@ -1465,6 +1484,12 @@
       set('ln-moving', `${moving} moving, ${list.length - moving} at a station`);
       if (onTimePct !== null) set('ln-ontime', `${onTimePct}%`);
       if (timed.length) set('ln-delay', avgAll < 0.5 ? 'none' : `${avgAll.toFixed(1)} min`);
+      for (const x of list) {
+        const li = trainPanel.querySelector(`.online li[data-id="${CSS.escape(x.t.id)}"] .bzc`);
+        if (li) li.outerHTML = busyCell(x.t);
+      }
+      const bs = $('ln-busy');
+      if (bs) bs.innerHTML = busySummary(list);
     } else {
       lineSig = sig;
       trainPanel.innerHTML = `
@@ -1520,11 +1545,12 @@
       ${kinds.size > 1 ? `<p class="d-sub">${[...kinds].map(([k, c]) =>
         `${c} ${k === 'other' ? 'empty stock / other' : k}`).join(' · ')}</p>` : ''}
 
-      ${list.length ? `<h3>Running now</h3><ul class="online">${list.map(x => `
+      ${list.length ? `<h3>Running now</h3><p class="d-sub" id="ln-busy">${busySummary(list)}</p><ul class="online">${list.map(x => `
         <li data-id="${esc(x.t.id)}">
           <span class="dot" style="--c:${colourFor(x.t)}"></span>
           <span class="hc">${esc(x.t.hc)}</span>
           <span class="op">${esc(x.t.tocName || x.t.toc || '—')}</span>
+          ${busyCell(x.t)}
           <span class="st">${esc(statusText(x.t))}</span>
         </li>`).join('')}</ul>`
         : `<p class="d-note">Nothing on this stretch at the moment. Trains appear
@@ -1547,6 +1573,16 @@
     }
     // Trains move, so keep the list fresh while it is open.
     lineTimer = setTimeout(renderLine, 5000);
+  }
+
+  // One line about the passenger figures in a line's train list.
+  function busySummary(list) {
+    const withB = list.map(x => ({ t: x.t, b: busyOf(x.t) })).filter(x => x.b);
+    if (!withB.length) return 'No passenger figures for these trains yet.';
+    const busiest = withB.reduce((a, x) => (x.b.pct > a.b.pct ? x : a));
+    const lv = busyLevel(busiest.b.pct);
+    return `Passenger figures for ${withB.length} of ${list.length} trains: a filled dot is a live count, `
+      + `a ring is the usual level. Busiest: <b>${esc(busiest.t.hc)}</b>, ${esc(lv.name.toLowerCase())}.`;
   }
 
   async function loadLines() {
