@@ -1163,7 +1163,7 @@
 
   // ---- station departure boards ----
   let stationFor = null, stationTimer = null, stationData = null;
-  function closeStation() { stationFor = null; stationData = null; clearTimeout(stationTimer); }
+  function closeStation() { stationFor = null; stationData = null; stationCrowd = null; clearTimeout(stationTimer); }
   function openStation(names) {
     if (selectedId) select(null);
     if (selectedLine) selectLine(null);
@@ -1175,9 +1175,50 @@
     trainPanel.querySelector('.d-close').onclick = () => { closeStation(); trainPanel.hidden = true; };
     fetchStation();
   }
+  // How busy an Underground station is now, against its usual day.
+  let stationCrowd = null;
+  async function fetchCrowd(names) {
+    for (const n of names) {
+      const r = await fetch(`/api/crowding/station?name=${encodeURIComponent(n)}`).catch(() => null);
+      if (r && r.ok) return r.json();
+    }
+    return null;
+  }
+  function crowdHtml(c) {
+    const now = new Date();
+    const hm = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' })
+      .formatToParts(now).reduce((o, x) => (o[x.type] = +x.value, o), {});
+    const slot = Math.min(95, Math.floor((hm.hour * 60 + hm.minute) / 15));
+    // 05:00 to midnight: the hours the Underground mostly runs.
+    const from = 20, pts = c.curve.slice(from);
+    const W = 300, H = 70, max = Math.max(100, ...pts, c.live ? c.live.pct : 0);
+    const x = i => (i / (pts.length - 1)) * W, y = v => H - 4 - (v / max) * (H - 10);
+    const area = `M0,${H - 4}` + pts.map((v, i) => `L${x(i).toFixed(1)},${y(v).toFixed(1)}`).join('') + `L${W},${H - 4}Z`;
+    const nx = slot >= from ? x(slot - from) : null;
+    const lv = c.live ? busyLevel(c.live.pct) : null;
+    let verdict = '';
+    if (c.live && c.usualNow != null) {
+      const diff = c.live.pct - c.usualNow;
+      verdict = Math.abs(diff) < 8 ? 'about as busy as usual for now'
+        : diff > 0 ? 'busier than usual for now' : 'quieter than usual for now';
+    }
+    return `<h3 class="d-h">How busy the station is</h3>
+      <p class="d-sub">${c.live
+        ? `<b>${esc(lv.name)}</b>: ${c.live.pct}% of its usual busiest${c.usualNow != null ? `, ${verdict} (usually ${c.usualNow}%)` : ''}.`
+        : `No live count from this station right now; usually ${c.usualNow ?? '–'}% of its busiest at this time.`}</p>
+      <svg class="crowd" viewBox="0 0 ${W} ${H + 14}" width="100%" role="img" aria-label="Usual busyness through the day">
+        <path d="${area}" fill="#519ced" fill-opacity=".25" stroke="#2370cd" stroke-width="1.5"/>
+        ${nx != null ? `<line x1="${nx}" x2="${nx}" y1="0" y2="${H - 4}" stroke="#1c2430" stroke-dasharray="2 2"/>` : ''}
+        ${nx != null && c.live ? `<circle cx="${nx}" cy="${y(c.live.pct)}" r="4.5" fill="${lv.c}" stroke="#fff" stroke-width="2"/>` : ''}
+        ${[6, 9, 12, 15, 18, 21].map(h => `<text x="${x(h * 4 - from)}" y="${H + 11}" font-size="9" fill="#6b7280" text-anchor="middle">${String(h).padStart(2, '0')}</text>`).join('')}
+      </svg>
+      <p class="d-foot">Shaded: a usual ${esc(new Date().toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'Europe/London' }))}. Dot: now. From TfL.</p>`;
+  }
+
   async function fetchStation() {
     const names = stationFor;
     if (!names) return;
+    fetchCrowd(names).then(c => { if (stationFor === names) { stationCrowd = c; if (stationData) renderStation(); } });
     try {
       const q = names.map(n => `name=${encodeURIComponent(n)}`).join('&');
       const r = await fetch(`/api/board?${q}`);
@@ -1227,6 +1268,7 @@
         html += '</ol></div>';
       }
     }
+    if (stationCrowd && stationCrowd.curve) html += crowdHtml(stationCrowd);
     if (!d.rail.length && !d.tfl.length) html += '<p class="d-sub">No departures known for the next two hours.</p>';
     html += `<p class="d-foot">Updated ${fmtTime(d.at)} · click a train to find it on the map</p>`;
     trainPanel.innerHTML = html;
@@ -1621,8 +1663,31 @@
   $('railmap').checked = railOn;
   applyBasemap(basemap);
   applyRail(railOn);
+  // In "how busy" mode, Underground stations get a soft disc in the same
+  // colours: how busy each is now against its own usual busiest.
+  const crowdLayer = L.layerGroup().addTo(map);
+  let crowdTimer = null;
+  async function refreshCrowd() {
+    clearTimeout(crowdTimer);
+    crowdLayer.clearLayers();
+    if (colourBy !== 'busy') return;
+    crowdTimer = setTimeout(refreshCrowd, 120000);
+    if (map.getZoom() < 11) return;
+    const d = await fetch('/api/crowding').then(r => r.json()).catch(() => null);
+    if (!d || colourBy !== 'busy') return;
+    for (const st of d.stations) {
+      const lv = busyLevel(st.pct);
+      if (!lv) continue;
+      const m = L.circleMarker([st.lat, st.lon], { radius: 13, stroke: false, fillColor: lv.c, fillOpacity: 0.45, interactive: false });
+      crowdLayer.addLayer(m);
+      m.bringToBack();
+    }
+  }
+  map.on('zoomend', () => { if (colourBy === 'busy') refreshCrowd(); });
+
   // Colour trains by punctuality or by how busy they are.
   function applyColourBy() {
+    refreshCrowd();
     $('colourby').value = colourBy;
     $('legend-punctuality').hidden = colourBy !== 'punctuality';
     $('legend-busy').hidden = colourBy !== 'busy';
@@ -1637,7 +1702,8 @@
   }
   $('legend-busy').innerHTML = BUSY.map(b => `<li><i style="--c:${b.c}"></i>${b.name}</li>`).join('')
     + `<li><i class="typ" style="--c:${BUSY[2].c}"></i>Grey ring: typical for this train, not live</li>`
-    + `<li><i style="--c:${NO_LOAD}"></i>No figure published</li>`;
+    + `<li><i style="--c:${NO_LOAD}"></i>No figure published</li>`
+    + `<li><i class="halo" style="--c:${BUSY[1].c}"></i>Soft disc: how busy an Underground station is now</li>`;
   $('colourby').addEventListener('change', e => {
     colourBy = e.target.value;
     try { localStorage.setItem('traintracker.colourby', colourBy); } catch { /* fine */ }

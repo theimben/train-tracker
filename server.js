@@ -24,6 +24,7 @@ const { TypicalLoading } = require('./src/loading');
 const { Reasons } = require('./src/reasons');
 const { Extras } = require('./src/extras');
 const { Replay } = require('./src/replay');
+const { Crowding } = require('./src/crowding');
 const crypto = require('crypto');
 const { TrackNetwork } = require('./src/track');
 const { Lines } = require('./src/lines');
@@ -114,6 +115,38 @@ if (DEMO) {
 // The extra data products (consist, TD, RTPPM, Knowledgebase, TSR).
 const extras = new Extras({ log });
 if (!DEMO) extras.start();
+
+// How busy Underground stations are (TfL crowding API).
+const crowding = new Crowding({
+  // Every Underground station, from TfL's StopPoint list.
+  stations: (() => {
+    try { return JSON.parse(fs.readFileSync(path.join(__dirname, 'data', 'tube-stations.json'), 'utf8')); } catch { return {}; }
+  })(),
+  log,
+});
+if (!DEMO && process.env.TUBE !== 'off') crowding.start();
+
+// How much of a usual day's travel has happened by now: the average shape
+// of every Underground station's usual day, worked out once a day.
+let dayCurve = null, dayCurveFor = '';
+async function refreshDayCurve() {
+  const day = new Date().toISOString().slice(0, 10);
+  if (dayCurveFor === day && dayCurve) return;
+  // A spread of 45 stations is plenty for the shape, and kind to TfL.
+  const c = await crowding.lineCurve(Object.keys(crowding.stations).filter((_, i) => i % 6 === 0)).catch(() => null);
+  if (c) { dayCurve = c; dayCurveFor = day; }
+}
+function dayShareSoFar() {
+  if (!dayCurve) return null;
+  const p = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' })
+    .formatToParts(new Date()).reduce((o, x) => (o[x.type] = +x.value, o), {});
+  const slot = (p.hour * 60 + p.minute) / 15;
+  const total = dayCurve.reduce((a, b) => a + b, 0) || 1;
+  let done = 0;
+  for (let i = 0; i < 96; i++) done += i + 1 <= slot ? dayCurve[i] : i < slot ? dayCurve[i] * (slot - i) : 0;
+  return Math.round((done / total) * 1000) / 1000;
+}
+if (!DEMO && process.env.TUBE !== 'off') { setTimeout(refreshDayCurve, 20000); setInterval(refreshDayCurve, 3600e3); }
 
 // Wording for Darwin's delay and cancellation reason codes.
 const reasons = new Reasons({ log });
@@ -455,6 +488,17 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Encoding': 'gzip', 'Cache-Control': 'no-cache' });
     return res.end(gz);
   }
+  if (p === '/api/crowding') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ at: Date.now(), stations: crowding.all() }));
+  }
+  if (p === '/api/crowding/station') {
+    crowding.station(String(url.searchParams.get('name') || '').slice(0, 80)).then(out => {
+      res.writeHead(out ? 200 : 404, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(out || { error: 'Not an Underground station' }));
+    });
+    return;
+  }
   if (p === '/api/reasons') {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=3600' });
     return res.end(JSON.stringify({ late: reasons.data.late, cancel: reasons.data.cancel }));
@@ -477,7 +521,15 @@ const server = http.createServer((req, res) => {
   }
   if (p === '/api/stats') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify(stats.api(statsTrains(), stores.darwin)));
+    return res.end(JSON.stringify({ ...stats.api(statsTrains(), stores.darwin), passengers: stats.passengers(dayShareSoFar()) }));
+  }
+  if (p === '/api/stats/line') {
+    stats.lineStations = Object.fromEntries((stores.tube ? stores.tube.lineDefs() : []).map(d => [d.id, (d.stations || []).map(x => x[0])]));
+    stats.line(String(url.searchParams.get('id') || ''), crowding).then(out => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(out));
+    }).catch(e => { res.writeHead(500); res.end(JSON.stringify({ error: e.message })); });
+    return;
   }
   if (p === '/api/stations') {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=86400' });

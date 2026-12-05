@@ -15,6 +15,19 @@ const MAX_ROUTES = 8;
 const ON_TIME_MIN = 5;          // the industry's usual "on time": within 5 minutes
 const TFL_STATUS = 'https://api.tfl.gov.uk/Line/Mode/tube,dlr,overground,elizabeth-line,tram/Status';
 
+// Published yearly passenger journeys, for estimating a day's. National
+// Rail (ORR) already includes the Elizabeth line and the Overground.
+const ANNUAL = [
+  { key: 'rail', name: 'National Rail (all of Great Britain)', n: 1.83e9, period: 'April 2025 to March 2026', source: 'Office of Rail and Road' },
+  { key: 'underground', name: 'London Underground', n: 1.205e9, period: '2025/26', source: 'TfL annual report' },
+  { key: 'elizabeth', name: 'Elizabeth line', n: 242.1e6, period: '2025/26', source: 'TfL annual report' },
+  { key: 'overground', name: 'London Overground', n: 190e6, period: '2025/26', source: 'TfL annual report' },
+  { key: 'dlr', name: 'DLR', n: 98e6, period: '2024/25', source: 'TfL Travel in London 2025' },
+];
+// Weekdays are busier than weekends; these spread a year over the week
+// (Sunday first) and average 1.
+const DOW = [0.62, 1.08, 1.08, 1.08, 1.08, 1.08, 0.85].map((v, _, a) => v * 7 / a.reduce((x, y) => x + y, 0));
+
 const londonDate = (ms = Date.now()) => new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit',
 }).format(new Date(ms));
@@ -37,6 +50,8 @@ class Stats {
     this.tfl = { at: 0, lines: [] };
     this.tflDay = {};                         // line -> [[t, severity], ...] for today
     this.alerts = null;                       // { topic, sent: { key: time } }
+    this.days = {};                           // day -> running totals
+    this.tflDays = {};                        // day -> { line: minutes below good service }
     this.reasons = null;                      // set by the server: code -> words
     try { this.stations = JSON.parse(fs.readFileSync(stationsFile, 'utf8')); } catch { this.stations = []; }
     try {
@@ -45,6 +60,8 @@ class Stats {
       this.routes = doc.routes || [];
       this.tflDay = doc.tflDay || {};
       this.alerts = doc.alerts || null;
+      this.days = doc.days || {};
+      this.tflDays = doc.tflDays || {};
     } catch { /* first run */ }
     for (const r of this.routes) {
       this.resolve(r);
@@ -64,6 +81,8 @@ class Stats {
         routes: this.routes.map(({ from, to, id, records, alert }) => ({ from, to, id, records, alert })),
         tflDay: this.tflDay,
         alerts: this.alerts,
+        days: this.days,
+        tflDays: this.tflDays,
       }));
       fs.renameSync(tmp, this.file);
     } catch (e) { this.log.error(`stats save: ${e.message}`); }
@@ -134,9 +153,55 @@ class Stats {
   }
 
   // Every five minutes: a line of the day's record.
+  // Trains running on each London line now: TfL's own trains by their
+  // line, and the Overground's and Elizabeth line's National Rail trains by
+  // operator ("overground" is the Overground as a whole).
+  lineCounts(trains) {
+    const OVER = new Set(['liberty', 'lioness', 'mildmay', 'suffragette', 'weaver', 'windrush']);
+    const n = {}, ot = {};
+    const add = (k, t) => {
+      n[k] = (n[k] || 0) + 1;
+      if (Number.isFinite(t.var) && !t.nodelay) {
+        const o = ot[k] || (ot[k] = [0, 0, 0]);
+        o[0]++; if (t.var <= ON_TIME_MIN) o[1]++; o[2] += Math.max(0, t.var);
+      }
+    };
+    for (const t of trains) {
+      if (t.src === 'tube') {
+        add(t.toc, t);
+        if (OVER.has(t.toc)) add('overground', t);
+      } else if (t.toc === 'LO' || t.toc === '30') add('overground', t);
+      else if (t.toc === 'XR' || t.toc === '33') add('elizabeth', t);
+    }
+    // [on time %, average minutes late] where there are delay figures.
+    const perf = Object.fromEntries(Object.entries(ot).map(([k, o]) => [k, [Math.round((o[1] / o[0]) * 1000) / 10, Math.round((o[2] / o[0]) * 10) / 10]]));
+    return { n, perf };
+  }
+
+  // A running total for each day, kept for 60 days, for "by day" charts.
+  addToDay(at, l, lines) {
+    const day = londonDate(at);
+    const d = this.days[day] || (this.days[day] = { n: 0, onTimeSum: 0, onTimeN: 0, lateSum: 0, trainsSum: 0, cancelled: 0, lines: {} });
+    d.n++;
+    d.trainsSum += l.onMap;
+    if (l.onTimePct != null) { d.onTimeSum += l.onTimePct; d.lateSum += l.avgLate; d.onTimeN++; }
+    d.cancelled = Math.max(d.cancelled, l.cancellations.cancelled || 0);
+    for (const [k, v] of Object.entries(lines.n)) {
+      const x = d.lines[k] || (d.lines[k] = { n: 0, trains: 0, ot: 0, otN: 0, late: 0, peak: 0 });
+      x.n++; x.trains += v; x.peak = Math.max(x.peak, v);
+      if (lines.perf[k]) { x.ot += lines.perf[k][0]; x.late += lines.perf[k][1]; x.otN++; }
+    }
+    const keep = Object.keys(this.days).sort().slice(0, -60);
+    for (const k of keep) delete this.days[k];
+  }
+
   sample(trains, darwin) {
     const l = this.live(trains, darwin);
+    const lines = this.lineCounts(trains);
+    this.addToDay(l.at, l, lines);
     this.history.push({
+      lines: lines.n,
+      linePerf: lines.perf,
       t: l.at,
       onMap: l.onMap,
       types: l.types,
@@ -161,7 +226,12 @@ class Stats {
       const rows = await r.json();
       const now = Date.now();
       const day = londonDate(now);
-      if (this.tflDay.day !== day) this.tflDay = { day };
+      if (this.tflDay.day !== day) {
+        // Yesterday's minutes below good service, kept by day.
+        if (this.tflDay.day) this.tflDays[this.tflDay.day] = this.badMinutes(this.tflDay, Date.parse(`${day}T00:00:00Z`));
+        for (const k of Object.keys(this.tflDays).sort().slice(0, -60)) delete this.tflDays[k];
+        this.tflDay = { day };
+      }
       this.tfl = {
         at: now,
         lines: rows.map(l => {
@@ -187,6 +257,56 @@ class Stats {
     } catch (e) {
       this.log.error(`TfL status: ${e.message}`);
     }
+  }
+
+  // Minutes each line spent below good service in a day's record.
+  badMinutes(rec, end = Date.now()) {
+    const good = v => [10, 18, 19].includes(v);
+    const out = {};
+    for (const [line, segs] of Object.entries(rec)) {
+      if (!Array.isArray(segs)) continue;
+      let m = 0;
+      segs.forEach((sg, i) => {
+        const b = i + 1 < segs.length ? segs[i + 1][0] : end;
+        if (!good(sg[1])) m += Math.max(0, b - sg[0]) / 60000;
+      });
+      out[line] = Math.round(m);
+    }
+    return out;
+  }
+
+  // Everything about one London line, for its page in the stats.
+  async line(id, crowding) {
+    const key = id.replace(/^tfl-/, '');
+    const status = (this.tfl.lines || []).find(l => l.id === key) || null;
+    const mid = Date.now() - 36 * 3600e3;
+    const history = this.history.filter(h => h.t >= mid && h.lines)
+      .map(h => [h.t, h.lines[key] || 0, h.linePerf && h.linePerf[key] ? h.linePerf[key] : null]);
+    const today = londonDate();
+    const days = Object.entries(this.days).sort().map(([day, d]) => {
+      const x = d.lines[key];
+      const bad = day === today ? this.badMinutes(this.tflDay)[key] : (this.tflDays[day] || {})[key];
+      return {
+        day,
+        trains: x ? Math.round(x.trains / x.n) : null,
+        peak: x ? x.peak : null,
+        onTime: x && x.otN ? Math.round((x.ot / x.otN) * 10) / 10 : null,
+        late: x && x.otN ? Math.round((x.late / x.otN) * 10) / 10 : null,
+        badMin: bad ?? null,
+      };
+    });
+    let stations = [], curve = null;
+    if (crowding && this.lineStations) {
+      const names = this.lineStations[id] || [];
+      const ids = [...new Set(names.map(n => crowding.idFor(n)).filter(Boolean))];
+      curve = await crowding.lineCurve(ids);
+      stations = ids.map(sid => {
+        const s = crowding.stations[sid];
+        const lv = crowding.live.get(sid);
+        return { name: s.name.replace(/\s+Underground Station$/i, ''), live: lv ? lv.pct : null };
+      }).filter(s => s.live != null).sort((a, b) => b.live - a.live);
+    }
+    return { id, key, status, history, days, stations, curve, today };
   }
 
   // ---- routes someone has asked to track --------------------------------
@@ -389,6 +509,23 @@ class Stats {
           `${Number.isFinite(j.load) ? `It's ${load}% full right now` : `It's usually ${load}% full at this time`}. You may have to stand.`, 'busts_in_silhouette', 'low');
       }
     }
+  }
+
+  // An estimate of today's journeys: each year's total spread over the
+  // days, weighted for the day of the week, and how much of the day has
+  // gone by - measured with the shape of a usual day at London's stations.
+  passengers(shareSoFar) {
+    const dow = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(
+      new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', weekday: 'short' }).format(new Date()));
+    const f = DOW[dow];
+    return {
+      shareSoFar,
+      dayFactor: Math.round(f * 100) / 100,
+      modes: ANNUAL.map(a => {
+        const today = Math.round((a.n / 365) * f);
+        return { ...a, perDay: Math.round(a.n / 365), today, soFar: shareSoFar != null ? Math.round(today * shareSoFar) : null };
+      }),
+    };
   }
 
   // ---- for the page ---------------------------------------------------------

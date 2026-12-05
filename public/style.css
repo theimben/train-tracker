@@ -542,3 +542,18 @@ footer .credit { font-size: 11px; opacity: 0.85; }
 .bars.typ .bar.done { opacity: .45; }
 .bars.typ .bar.here > span:first-child { font-weight: 700; }
 .bars .bar > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.legend i.halo { border: 0; width: 15px; height: 15px; opacity: .55; box-shadow: none; }
+svg.crowd { display: block; margin: 6px 0 2px; }
+
+/* A London line's own page in the stats. */
+.st-line.go { cursor: pointer; }
+.st-line.go:hover { outline: 1px solid #338ced; }
+.st-back { font: inherit; font-size: 13px; color: var(--st-ink2); background: none; border: 0; padding: 0; margin-bottom: 10px; cursor: pointer; }
+.st-back:hover { color: #fff; }
+.st-linehead { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 14px; }
+.st-linehead i { width: 8px; height: 34px; border-radius: 4px; }
+.st-linehead h2 { margin: 0; font-size: 24px; color: var(--st-ink); text-transform: none; }
+.st-linehead .stt { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--st-ink2); }
+.st-linehead .stt b { display: inline-grid; place-items: center; min-width: 16px; height: 16px; padding: 0 3px; border-radius: 8px; font-size: 10px; color: #0b0b0b; }
+.st-linehead p { flex-basis: 100%; margin: 0; font-size: 13px; color: var(--st-ink2); }

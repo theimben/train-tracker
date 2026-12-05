@@ -245,7 +245,7 @@
   }
 
   // Columns by hour of the day.
-  function columnChart(host, { values, fmt, color, label }) {
+  function columnChart(host, { values, fmt, color, label, ticks }) {
     const W = Math.max(280, host.clientWidth), H = 170;
     const m = { l: 34, r: 8, t: 14, b: 22 };
     const pw = W - m.l - m.r, ph = H - m.t - m.b;
@@ -261,9 +261,10 @@
     const band = pw / values.length, bw = Math.min(24, band - 3);
     values.forEach((v, h) => {
       const xx = m.l + h * band + (band - bw) / 2;
-      if (h % 3 === 0) {
+      const tk = ticks ? ticks(h) : (h % 3 === 0 ? String(h).padStart(2, '0') : null);
+      if (tk) {
         const t = svg('text', { x: xx + bw / 2, y: H - 6, class: 'tick', 'text-anchor': 'middle' });
-        t.textContent = String(h).padStart(2, '0');
+        t.textContent = tk;
         root.append(t);
       }
       if (v == null) return;
@@ -429,6 +430,23 @@
     }
     grid.appendChild(card('Most delayed right now', 'Click one to find it on the map', list, null, 'wide'));
 
+    // Passengers: an estimate from the published yearly totals.
+    const P = data.passengers;
+    if (P) {
+      const modes = P.modes;
+      const share = P.shareSoFar;
+      grid.appendChild(card('Passenger journeys today (estimate)',
+        `Yearly totals spread over the year and weighted for a ${new Date().toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'Europe/London' })}${share != null ? `; about ${Math.round(share * 100)}% of a usual day's travel has happened by now` : ''}`,
+        host => barChart(host, {
+          rows: modes.map(m => ({ label: m.name, value: m.today, parts: share != null ? [m.soFar, m.today - m.soFar] : [m.today],
+            tip: `<b>About ${compact(m.today)}</b> journeys today${m.soFar != null ? `, ${compact(m.soFar)} so far` : ''}<br><span>${esc(m.name)}: ${(m.n / 1e6).toLocaleString('en-GB', { maximumFractionDigits: 1 })} million a year (${esc(m.period)}, ${esc(m.source)}) · ${compact(m.perDay)} on an average day</span>` })),
+          fmt: v => `~${compact(v)}`, colors: [C.blue, '#2b4a6e'], names: share != null ? ['So far today', 'Still to come'] : null,
+        }),
+        { head: ['Network', 'Today (est.)', 'So far (est.)', 'Average day', 'A year', 'Period', 'Source'],
+          rows: modes.map(m => [m.name, `~${m.today.toLocaleString('en-GB')}`, m.soFar != null ? `~${m.soFar.toLocaleString('en-GB')}` : '–', m.perDay.toLocaleString('en-GB'), `${(m.n / 1e6).toLocaleString('en-GB', { maximumFractionDigits: 1 })}m`, m.period, m.source]) },
+        'wide'));
+    }
+
     // How full: one blue, light to dark, by level.
     const BUSY = [[29, 'Plenty of seats', '#9dc8f7'], [59, 'Some seats free', '#519ced'], [84, 'Busy', '#2370cd'], [Infinity, 'Very busy', '#0e3d7e']];
     const lvl = p => BUSY.find(b => p <= b[0]);
@@ -494,7 +512,91 @@
     mildmay: '#0077AD', suffragette: '#5BBD72', weaver: '#823A62', windrush: '#ED1B00', tram: '#5FB526',
   };
 
+  // ---- one London line ----
+  let lineView = null;   // line id when a line is open
+  async function renderLine(el, id) {
+    const back = document.createElement('button');
+    back.type = 'button'; back.className = 'st-back'; back.textContent = '← All London lines';
+    back.onclick = () => { lineView = null; render(); };
+    el.appendChild(back);
+    const holder = document.createElement('div');
+    holder.appendChild(empty('Loading…'));
+    el.appendChild(holder);
+    const d = await fetch(`/api/stats/line?id=${encodeURIComponent(id)}`).then(r => r.json()).catch(() => null);
+    if (lineView !== id) return;
+    holder.innerHTML = '';
+    if (!d) { holder.appendChild(empty('Could not load this line.')); return; }
+    const key = d.key, colour = TFL_COLOUR[key] || '#888';
+    const st = d.status;
+    const lv = st ? level(st.severity) : null;
+    const name = st ? st.name : key;
+    const head = document.createElement('div');
+    head.className = 'st-linehead';
+    head.innerHTML = `<i style="background:${colour}"></i><h2>${esc(name)}</h2>
+      ${st ? `<span class="stt"><b style="background:${S[lv]}">${ICON[lv]}</b>${esc(st.status)}</span>` : ''}
+      ${st && st.reason && lv !== 'good' ? `<p>${esc(st.reason)}</p>` : ''}`;
+    holder.appendChild(head);
+
+    const mid = londonMidnight(), now = Date.now();
+    const hist = d.history.filter(h => h[0] >= mid);
+    const latest = d.history.length ? d.history[d.history.length - 1][1] : null;
+    const todayRow = d.days.find(x => x.day === d.today);
+    const P = data.passengers && data.passengers.modes.find(m => m.key === (key === 'elizabeth' ? 'elizabeth' : key === 'dlr' ? 'dlr' : ['liberty', 'lioness', 'mildmay', 'suffragette', 'weaver', 'windrush'].includes(key) ? 'overground' : '__'));
+    holder.appendChild(tiles([
+      { label: 'Trains running now', value: latest == null ? '–' : num(latest), note: todayRow && todayRow.peak ? `most today: ${todayRow.peak}` : '' },
+      { label: 'Below good service today', value: todayRow && todayRow.badMin != null ? num(todayRow.badMin) : '0', unit: ' min' },
+      P ? { label: `Journeys today (estimate${key !== 'elizabeth' && key !== 'dlr' ? ', whole Overground' : ''})`, value: `~${compact(P.today)}`, note: `${(P.n / 1e6).toLocaleString('en-GB', { maximumFractionDigits: 1 })}m a year (${P.period})` }
+        : { label: 'Journeys a day', value: '–', note: 'TfL does not publish a figure for each Underground line' },
+      { label: 'Stations reporting live', value: num(d.stations.length), note: d.stations.length ? `busiest now: ${d.stations[0].name}` : 'none right now' },
+    ]));
+
+    const grid = document.createElement('div');
+    grid.className = 'st-grid';
+    holder.appendChild(grid);
+    grid.appendChild(card('Trains running through the day', 'Counted every five minutes',
+      hist.length >= 2 ? host => lineChart(host, { series: [{ name: 'Trains', color: colour === '#000000' ? '#9c9c9c' : colour, points: hist.map(h => [h[0], h[1]]) }], from: mid, to: now, yFmt: v => num(Math.round(v)), wash: true })
+        : empty('Building up through the day.'),
+      hist.length >= 2 ? { head: ['Time', 'Trains'], rows: hist.map(h => [hhmm(h[0]), h[1]]) } : null, 'wide'));
+
+    const perf = hist.filter(h => h[2]);
+    if (perf.length >= 2) {
+      grid.appendChild(card('On time through the day', `Within ${data.onTimeMinutes} minutes, from the National Rail feeds`,
+        host => lineChart(host, { series: [{ name: 'On time', color: C.blue, points: perf.map(h => [h[0], h[2][0]]) }], from: mid, to: now, yMax: 100, yMin: 0, yFmt: v => `${Math.round(v)}%`, wash: true }), null));
+    }
+
+    if (d.curve) {
+      // The line's stations' usual day, 05:00 to midnight, with now marked.
+      const base = mid;
+      const pts = d.curve.map((v, i) => [base + i * 15 * 60e3, v]).slice(20);
+      grid.appendChild(card('How busy its stations usually are', `Average of its Underground stations on a usual ${new Date().toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'Europe/London' })}, as a share of each station's busiest (TfL)`,
+        host => lineChart(host, { series: [{ name: 'Usual', color: C.aqua, points: pts }], from: pts[0][0], to: base + 24 * 3600e3, yMin: 0, yFmt: v => `${Math.round(v)}%`, wash: true }), null));
+    }
+    if (d.stations.length) {
+      grid.appendChild(card('Stations busiest right now', "Live, as a share of each station's usual busiest",
+        host => barChart(host, { rows: d.stations.slice(0, 15).map(x => ({ label: x.name, value: x.live, parts: [x.live] })), fmt: v => `${v}%`, colors: [C.aqua] }),
+        { head: ['Station', 'Now'], rows: d.stations.map(x => [x.name, `${x.live}%`]) }));
+    }
+
+    const days = d.days.slice(-14);
+    if (days.length) {
+      const lab = i => { const dt = new Date(`${days[i].day}T12:00:00Z`); return days.length <= 7 || i % 2 === 0 ? dt.toLocaleDateString('en-GB', { weekday: 'short' }).slice(0, 2) + dt.getUTCDate() : null; };
+      grid.appendChild(card('Disruption by day', 'Minutes below good service each day',
+        host => columnChart(host, { values: days.map(x => x.badMin ?? 0), fmt: v => `${Math.round(v)}`, color: C.orange, ticks: lab, label: i => `min below good service on ${days[i].day}` }),
+        { head: ['Day', 'Minutes'], rows: days.map(x => [x.day, x.badMin ?? 0]) }));
+      grid.appendChild(card('Trains by day', 'Average number running',
+        host => columnChart(host, { values: days.map(x => x.trains), fmt: v => `${Math.round(v)}`, color: colour === '#000000' ? '#9c9c9c' : colour, ticks: lab, label: i => `trains on average on ${days[i].day} (peak ${days[i].peak ?? '–'})` }),
+        { head: ['Day', 'Average', 'Most at once'], rows: days.map(x => [x.day, x.trains ?? '–', x.peak ?? '–']) }));
+      if (days.some(x => x.onTime != null)) {
+        grid.appendChild(card('Punctuality by day', `Average share within ${data.onTimeMinutes} minutes`,
+          host => columnChart(host, { values: days.map(x => x.onTime), fmt: v => `${Math.round(v)}%`, color: C.blue, ticks: lab, label: i => `on time on ${days[i].day} (average ${days[i].late ?? '–'} min late)` }),
+          { head: ['Day', 'On time', 'Average late'], rows: days.map(x => [x.day, x.onTime ?? '–', x.late ?? '–']) }));
+      }
+    }
+    if (days.length < 2) grid.appendChild(empty('The by-day charts fill in as days go by: today is the first day being recorded for each line.'));
+  }
+
   function renderLondon(el) {
+    if (lineView) { renderLine(el, lineView); return; }
     const ORDER = { critical: 0, serious: 1, warning: 2, good: 3 };
     const lines = (data.tfl.lines || []).slice()
       .sort((a, b) => ORDER[level(a.severity)] - ORDER[level(b.severity)] || a.name.localeCompare(b.name));
@@ -515,13 +617,18 @@
     board.className = 'st-board';
     board.innerHTML = lines.map(l => {
       const lv = level(l.severity);
-      return `<div class="st-line ${lv}" ${l.reason ? `title="${esc(l.reason)}"` : ''}>
+      return `<div class="st-line ${lv} go" data-line="${esc(l.id)}" role="button" tabindex="0" title="Open ${esc(l.name)}">
         <i style="background:${TFL_COLOUR[l.id] || '#888'}"></i>
         <span class="nm">${esc(l.name)}</span>
         <span class="stt"><b style="background:${S[lv]}" aria-hidden="true">${ICON[lv]}</b>${esc(l.status)}</span>
         ${l.reason && lv !== 'good' ? `<span class="why">${esc(l.reason)}</span>` : ''}</div>`;
     }).join('');
-    grid.appendChild(card('Status now', 'From TfL', board, null, 'wide'));
+    for (const b of board.querySelectorAll('[data-line]')) {
+      const open = () => { lineView = `tfl-${b.dataset.line}`; render(); $('st-content').scrollTop = 0; };
+      b.onclick = open;
+      b.onkeydown = e => { if (e.key === 'Enter') open(); };
+    }
+    grid.appendChild(card('Status now', 'From TfL · click a line for its own page', board, null, 'wide'));
 
     // Today's record: one strip per line, coloured by status, with how long
     // each spent at less than good service.
@@ -762,6 +869,7 @@
     const b = e.target.closest('button');
     if (!b) return;
     tab = b.dataset.tab;
+    lineView = null;
     try { localStorage.setItem('traintracker.statsTab', tab); } catch { /* fine */ }
     render();
   });
