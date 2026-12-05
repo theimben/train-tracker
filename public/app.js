@@ -1658,6 +1658,7 @@
   $('toc').addEventListener('change', e => { filters.toc = e.target.value; refreshAll(); });
   // For the stats page: find a train, zoom in on it and follow it.
   window.trainTracker = {
+    openStation: names => openStation(names),
     focusTrain(id) {
       const entry = trains.get(id);
       if (!entry) return;

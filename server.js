@@ -110,8 +110,7 @@ if (DEMO) {
   }
 }
 // Wording for Darwin's delay and cancellation reason codes.
-const reasons = new Reasons({ file: path.join(__dirname, 'data', 'state', 'reasons.json'), log });
-if (!DEMO) { reasons.refresh(); setInterval(() => reasons.refresh(), 24 * 3600e3); }
+const reasons = new Reasons({ log });
 
 // Typical loading from the operators' published files (see src/loading.js).
 // TRUST reports by STANOX; the files use TIPLOCs, so each STANOX is matched

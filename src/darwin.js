@@ -96,11 +96,16 @@ function ssdToEpoch(ssd, secondsOfDay) {
 
 // A journey runs well under 24 hours, so every time sits within one day of the
 // train's origin. Push each time forward past the anchor to undo midnight wrap.
+// Puts a time of day on the same run as `anchor` (the first timetabled
+// time). Anything up to six hours before it counts as before, not as the
+// next day: a train can leave its origin a minute early, and a forecast a
+// minute before the anchor once became the same minute tomorrow.
 function unwrap(secondsOfDay, anchor) {
   if (secondsOfDay == null) return null;
+  const EARLY = 6 * 3600;
   let v = secondsOfDay;
-  while (v < anchor) v += 86400;
-  while (v - anchor >= 86400) v -= 86400;
+  while (v < anchor - EARLY) v += 86400;
+  while (v - anchor >= 86400 - EARLY) v -= 86400;
   return v;
 }
 

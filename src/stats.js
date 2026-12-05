@@ -43,7 +43,13 @@ class Stats {
       this.routes = doc.routes || [];
       this.tflDay = doc.tflDay || {};
     } catch { /* first run */ }
-    for (const r of this.routes) this.resolve(r);
+    for (const r of this.routes) {
+      this.resolve(r);
+      // Recorded before a fix: an early departure read as a day late.
+      for (const x of r.records) {
+        for (const k of ['depLate', 'arrLate']) if (x[k] != null && x[k] > 1200) x[k] -= 1440;
+      }
+    }
   }
 
   save() {

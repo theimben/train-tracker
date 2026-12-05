@@ -648,13 +648,26 @@ class DarwinStore {
       if (sched < now - 15 * 60e3 || sched > now + aheadMin * 60e3) continue;
       const line = this.timeline(t);
       const here = line[i];
-      const at = here.dep.at != null ? ssdToEpoch(t.ssd, here.dep.at) : null;
-      const et = here.dep.et != null ? ssdToEpoch(t.ssd, here.dep.et) : null;
+      // Forecasts can come back a day out across midnight wrapping; put
+      // each within twelve hours of the timetabled time.
+      const near = secs => {
+        if (secs == null) return null;
+        let ms = ssdToEpoch(t.ssd, secs);
+        while (ms - sched > 12 * 3600e3) ms -= 86400e3;
+        while (sched - ms > 12 * 3600e3) ms += 86400e3;
+        return ms;
+      };
+      const at = near(here.dep.at);
+      const et = near(here.dep.et);
       // Gone more than a couple of minutes ago: off the board.
       if (at && at < now - 2 * 60e3) continue;
       const cancelled = !!(t.cancelled || here.cancelled);
       const ends = [...t.locs].reverse().find(l => l.pta != null) || t.locs[t.locs.length - 1];
-      const name = l => (l.place ? l.place.name : l.tpl);
+      // Timing-point names carry suffixes passengers never see:
+      // "Clapham Junction (M)", "Reading Platforms 4a/4b".
+      const name = l => String(l.place ? l.place.name : l.tpl)
+        .replace(/\s*\((?:[A-Z]|Main|[A-Z] ?\d+|[A-Z]{1,2})\)$/i, '')
+        .replace(/\s+Platforms?\b.*$/i, '').trim();
       // Public stops still to come, for "calling at".
       const calls = t.locs.slice(i + 1).filter(l => l.pta != null || l.ptd != null).map(name);
       out.push({
