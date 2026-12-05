@@ -2069,6 +2069,16 @@
   const MINI_BOUNDS = [[49.85, -8.3], [60.9, 2.0]];
   let mini = null, miniView = null, miniDots = null, miniLineLayer = null;
   const miniDotFor = new Map();
+  // Only size the minimap when it is on screen (it hides in the Map menu
+  // on phones), or Leaflet works with a 0×0 map and gets lost.
+  function fitMini() {
+    if (!mini) return false;
+    mini.invalidateSize();
+    const sz = mini.getSize();
+    if (!sz.x || !sz.y) return false;
+    mini.fitBounds(MINI_BOUNDS, { padding: [4, 4] });
+    return true;
+  }
   function initMini() {
     const el = $('minimap');
     if (!el || mini) return;
@@ -2077,7 +2087,7 @@
       doubleClickZoom: false, boxZoom: false, keyboard: false, touchZoom: false, zoomSnap: 0,
       preferCanvas: true,
     });
-    mini.fitBounds(MINI_BOUNDS, { padding: [4, 4] });
+    if (!fitMini()) mini.setView([54.5, -3], 4);
     const r = L.canvas({ padding: 0.1 });
     fetch('/uk-outline.json').then(x => x.json()).then(g => {
       L.geoJSON(g, { renderer: r, interactive: false,
@@ -2093,6 +2103,7 @@
       renderer: r, interactive: false, radius: 7, color: '#ffb81c', weight: 2, fill: false,
     }).addTo(mini);
     const syncView = () => {
+      if (!mini.getSize().x) return;
       miniView.setBounds(map.getBounds());
       miniHere.setLatLng(map.getCenter());
       const sz = mini.latLngToContainerPoint(map.getBounds().getNorthEast())
@@ -2118,7 +2129,7 @@
     el.addEventListener('pointerup', stop);
     el.addEventListener('pointercancel', stop);
     map.on('move zoom', syncView);
-    new ResizeObserver(() => { mini.invalidateSize(); mini.fitBounds(MINI_BOUNDS, { padding: [4, 4] }); syncView(); }).observe(el);
+    new ResizeObserver(() => { if (fitMini()) syncView(); }).observe(el);
     miniLines();
     miniTrains();
     setInterval(miniTrains, 2000);
@@ -2166,6 +2177,31 @@
     });
   }
   initMini();
+  // On narrow screens there is no right bar, so the minimap and its quick
+  // jumps move into the Map menu, and back again when there is room.
+  {
+    const narrow = window.matchMedia('(max-width: 860px)');
+    const miniBox = document.querySelector('.mini');
+    const side = $('side');
+    const place = () => {
+      if (!miniBox) return;
+      if (narrow.matches) $('key-mini').appendChild(miniBox);
+      else side.insertBefore(miniBox, side.firstChild);
+      setTimeout(fitMini, 0);
+    };
+    narrow.addEventListener('change', place);
+    place();
+    // The menu was hidden while the minimap was measured: size it on opening.
+    $('key-toggle').addEventListener('click', () => setTimeout(() => {
+      if (narrow.matches) fitMini();
+    }, 0));
+    // A jump from the menu closes it, so the map is in view.
+    for (const b of document.querySelectorAll('#jumps [data-jump]')) {
+      b.addEventListener('click', () => {
+        if (narrow.matches && !$('key').classList.contains('collapsed')) $('key-toggle').click();
+      });
+    }
+  }
 
   // ---------- the console header: clock and network figures ----------
   const clockFmt = new Intl.DateTimeFormat('en-GB', {

@@ -420,7 +420,8 @@ svg.crowd { display: block; margin: 6px 0 2px; }
   #side { grid-area: map; justify-self: end; width: min(340px, 100%); z-index: 1100;
     box-shadow: -12px 0 30px rgba(0, 0, 0, 0.35); }
   #side:not(:has(#train:not([hidden]))) { display: none; }
-  .mini { display: none; }
+  #key .mini { display: block; padding: 0 0 10px; margin-bottom: 4px; border-bottom: 1px solid var(--rule); }
+  #key #minimap { height: 220px; }
   .kpis { display: none; }
   #console { gap: 10px; }
   .brand .badge { display: none; }
@@ -438,7 +439,7 @@ svg.crowd { display: block; margin: 6px 0 2px; }
   .tools { order: 3; width: 100%; }
   .tool { flex: 1; justify-content: center; }
   #key { flex: 1; display: flex; }
-  #key .key-body { right: 0; width: min(290px, calc(100vw - 20px)); }
+  #key .key-body { right: 0; width: min(330px, calc(100vw - 20px)); max-height: calc(100dvh - 120px); overflow-y: auto; }
   #panel { border-right: 0; border-top: 1px solid var(--rule); }
   #panel footer { display: none; }
   #side { width: 100%; border-left: 0; }
