@@ -525,6 +525,8 @@ class DarwinStore {
         actArr: toEpoch(l.arr.at), actDep: toEpoch(l.dep.at), actPass: toEpoch(l.pass.at),
         src,
         atM: Math.round(atM.get(l) || 0),
+        // How full it usually is leaving here (operators' averages).
+        loadTyp: !PASSING.has(l.kind) && l.ptd != null ? this.typicalAt(t, [l.tpl], l.ptd) : null,
         done: i <= lastIdx,
         here: i === lastIdx,
       };

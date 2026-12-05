@@ -538,3 +538,7 @@ footer .credit { font-size: 11px; opacity: 0.85; }
 #rp-speed, #rp-close { font: inherit; font-size: 12px; border-radius: 7px; border: 1px solid #474b52; background: #22262c; color: #efefef; padding: 6px 8px; }
 #rp-close { cursor: pointer; white-space: nowrap; }
 @media (max-width: 900px) { #replay { width: calc(100vw - 24px); bottom: 12px; flex-wrap: wrap; } }
+/* Typical loading at each stop. */
+.bars.typ .bar.done { opacity: .45; }
+.bars.typ .bar.here > span:first-child { font-weight: 700; }
+.bars .bar > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

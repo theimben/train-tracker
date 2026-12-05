@@ -565,25 +565,39 @@
           { first: 'front', second: 'middle', third: 'rear' }[d.order.place] || d.order.place
         } of the platform</span>` : ''}
       </div>`;
-      if (!d.loading && t.src === 'darwin') {
-        html += `<p class="d-sub">No loading figures published for this service.
-          Darwin carries them only for operators that supply them, and only
-          once a train is close to or has left a station.</p>`;
+    }
+
+    // How busy: live figures where the operator sends them through Darwin,
+    // otherwise the operator's typical figure for each stop.
+    if (t.cat === 'passenger' && t.src !== 'tube') {
+      const live = d && d.loading;
+      const typ = d && d.calls ? d.calls.filter(c => c.loadTyp && !c.passing) : [];
+      const bar = (label, pct, cls = '', note = '') => {
+        const lv = busyLevel(pct);
+        return `<div class="bar ${cls}"><span title="${esc(label)}">${esc(label)}</span>
+          <span class="track"><span class="fill" style="width:${Math.min(100, pct)}%;background:${lv ? lv.c : '#9aa4b2'}"></span></span>
+          <span>${pct}%${note}</span></div>`;
+      };
+      html += '<h3>How busy</h3>';
+      if (live && live.coaches && live.coaches.length) {
+        html += `<p class="d-sub"><b>${esc(busyLevel(live.pct).name)}</b> · about ${live.pct}% full right now, coach by coach:</p><div class="bars">`
+          + live.coaches.map(c => bar(`Coach ${c.num || '–'}`, c.pct)).join('') + '</div>';
+      } else if (live && Number.isFinite(live.pct)) {
+        html += `<p class="d-sub"><b>${esc(busyLevel(live.pct).name)}</b> · about ${live.pct}% full right now.</p>
+          <div class="bars">${bar('Whole train', live.pct)}</div>`;
+      } else if (t.loadTyp && !typ.length) {
+        html += `<p class="d-sub">Usually <b>${esc(busyLevel(t.loadTyp.pct).name.toLowerCase())}</b> here: about ${t.loadTyp.pct}% of seats taken (operator averages, not live).</p>`;
       }
-      if (d.loading && !d.loading.coaches.length && Number.isFinite(d.loading.pct)) {
-        html += `<p class="d-sub">About ${d.loading.pct}% full</p>
-          <div class="bars"><div class="bar"><span>All</span>
-            <span class="track"><span class="fill ${d.loading.pct >= 80 ? 'full' : d.loading.pct >= 50 ? 'busy' : ''}"
-              style="width:${Math.min(100, d.loading.pct)}%"></span></span><span>${d.loading.pct}%</span></div></div>`;
+      if (typ.length) {
+        const day = new Date().toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'Europe/London' });
+        html += `<p class="d-sub">${live ? 'Usually' : 'No live figure, but usually'}, leaving each stop on a ${esc(day)} (% of seats taken, from the operator's counts):</p>
+          <div class="bars typ">` + typ.map(c => bar(c.name, c.loadTyp.pct, c.here ? 'here' : c.done ? 'done' : '',
+          c.loadTyp.n ? '' : '')).join('') + '</div>';
       }
-      if (d.loading && d.loading.coaches.length) {
-        html += `<p class="d-sub">About ${d.loading.pct}% full</p><div class="bars">` +
-          d.loading.coaches.map(c => {
-            const cls = c.pct >= 80 ? 'full' : c.pct >= 50 ? 'busy' : '';
-            return `<div class="bar"><span>${esc(c.num || '–')}</span>
-              <span class="track"><span class="fill ${cls}" style="width:${Math.min(100, c.pct)}%"></span></span>
-              <span>${c.pct}%</span></div>`;
-          }).join('') + `</div>`;
+      if (!live && !typ.length && !t.loadTyp) {
+        html += `<p class="d-sub">No passenger figures are published for this train. Live figures come
+          through Darwin from a few operators (mainly Southern, Thameslink, Great Northern, Southeastern
+          and the Elizabeth line); typical figures from operators' own files (South Western Railway so far).</p>`;
       }
     }
 
