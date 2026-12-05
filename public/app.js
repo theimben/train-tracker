@@ -375,6 +375,7 @@
   }
 
   function select(id) {
+    if (id) closeStation();
     if (id !== followId) follow(null);
     selectedId = id;
     clearTimeout(detailTimer);
@@ -387,7 +388,7 @@
     }
     if (!id || !trains.has(id)) {
       selectionLayer.clearLayers();
-      for (const { marker } of trains.values()) marker.setStyle({ weight: 1.5, color: '#fff' });
+      for (const e of trains.values()) e.marker.setStyle({ weight: 1.5, color: ringFor(e.data) });
       trainPanel.hidden = true;
       detail = null; detailFor = null;
       return;
@@ -589,8 +590,8 @@
     // Reason codes. Darwin sends numbers; the words live in a separate
     // reference feed, so show the code rather than invent the text.
     if (d && (d.lateReasonCode || d.cancelReasonCode)) {
-      html += `<p class="d-sub">${d.cancelReasonCode ? `Cancellation reason code ${esc(d.cancelReasonCode)}. ` : ''}${
-        d.lateReasonCode ? `Delay reason code ${esc(d.lateReasonCode)}.` : ''}</p>`;
+      html += `<p class="d-reason">${d.cancelReasonCode ? `<b>${esc(reasonText(d.cancelReasonCode, true))}</b>` : ''}${
+        d.lateReasonCode ? `<b>${esc(reasonText(d.lateReasonCode, false))}</b>` : ''}</p>`;
     }
 
     // Calling pattern.
@@ -799,13 +800,14 @@
     });
 
     const add = layer => { stationLayer.addLayer(layer); layer.bringToBack(); return layer; };
-    const label = (layer, name) => {
+    const label = (layer, name, names) => {
       layer.bindTooltip(esc(name), { direction: 'top', offset: [0, -4], className: 'line-tip' });
-      layer.on('click', () => { layerClickAt = performance.now(); });
+      layer.on('click', () => { layerClickAt = performance.now(); openStation(names); });
     };
     for (const g of groups) {
       const colours = new Set(g.map(sn => sn.colour));
       const name = g[0].name;
+      const names = [...new Set(g.map(sn => sn.name))];
       if (colours.size === 1) {
         // A tick off the left-hand side of the line, measured in pixels.
         const sn = g[0];
@@ -817,7 +819,7 @@
         const end = map.unproject(L.point(p.x + nx * tickPx, p.y + ny * tickPx), z);
         add(L.polyline([sn.at, end], { color: sn.colour, weight: 3, opacity: 1, lineCap: 'butt', interactive: false }));
         const hit = add(L.circleMarker(sn.at, { radius: 7, stroke: false, fillOpacity: 0 }));
-        label(hit, name);
+        label(hit, name, names);
         continue;
       }
       // Interchange: a ring where each line stops, joined if they are apart.
@@ -834,7 +836,7 @@
       }
       for (const at of spots) {
         const ring = L.circleMarker(at, { radius: ringR, weight: 2, color: INK, fillColor: '#fff', fillOpacity: 1 });
-        label(ring, name);
+        label(ring, name, names);
         rings.push(ring);
       }
       // Added in reverse so, after each is sent to the back, the rings sit
@@ -1132,7 +1134,96 @@
     if (id.startsWith('tfl-')) lineInfoTimer = setTimeout(() => fetchLineInfo(id), 60000);
   }
 
+  // ---- reason codes to words ----
+  let REASONS = { late: {}, cancel: {} };
+  fetch('/api/reasons').then(r => r.json()).then(d => { REASONS = d; }).catch(() => {});
+  // "This train has been delayed by a broken down train" -> "Delayed by a
+  // broken down train": the panel already says which train.
+  function reasonText(code, cancelled) {
+    const c = String(code || '').trim();
+    if (!c) return '';
+    const t = (cancelled ? REASONS.cancel : REASONS.late)[c] || REASONS.late[c] || REASONS.cancel[c];
+    if (!t) return `${cancelled ? 'Cancelled' : 'Delayed'} (reason code ${c})`;
+    return t.replace(/^This (train|service) has been /i, '').replace(/^./, ch => ch.toUpperCase());
+  }
+
+  // ---- station departure boards ----
+  let stationFor = null, stationTimer = null, stationData = null;
+  function closeStation() { stationFor = null; stationData = null; clearTimeout(stationTimer); }
+  function openStation(names) {
+    if (selectedId) select(null);
+    if (selectedLine) selectLine(null);
+    closeStation();
+    stationFor = names;
+    trainPanel.hidden = false;
+    trainPanel.innerHTML = `<div class="d-head"><span class="d-hc">${esc(names[0])}</span>
+      <button class="d-close" title="Close" aria-label="Close">&times;</button></div><p class="d-sub">Loading departures…</p>`;
+    trainPanel.querySelector('.d-close').onclick = () => { closeStation(); trainPanel.hidden = true; };
+    fetchStation();
+  }
+  async function fetchStation() {
+    const names = stationFor;
+    if (!names) return;
+    try {
+      const q = names.map(n => `name=${encodeURIComponent(n)}`).join('&');
+      const r = await fetch(`/api/board?${q}`);
+      if (stationFor !== names) return;
+      stationData = await r.json();
+      renderStation();
+    } catch { /* try again shortly */ }
+    clearTimeout(stationTimer);
+    if (stationFor === names) stationTimer = setTimeout(fetchStation, 30000);
+  }
+  function renderStation() {
+    const d = stationData, names = stationFor;
+    if (!d || !names) return;
+    const now = Date.now();
+    const mins = ms => { const m = Math.round((ms - now) / 60000); return m <= 0 ? 'Due' : `${m} min`; };
+    let html = `<div class="d-head"><span class="d-hc">${esc(names[0])}</span>
+      <button class="d-close" title="Close" aria-label="Close">&times;</button></div>
+      ${names.length > 1 ? `<p class="d-sub">${esc(names.slice(1).join(' · '))}</p>` : ''}`;
+    if (d.rail.length) {
+      html += '<h3 class="d-h">National Rail departures</h3><ol class="board">';
+      for (const b of d.rail) {
+        const late = b.exp && b.sched ? Math.round((b.exp - b.sched) / 60000) : 0;
+        const st = b.cancelled ? ['bad', 'Cancelled'] : b.departed ? ['ok', 'Departed']
+          : late >= 1 ? [late >= 5 ? 'bad' : 'warn', `Exp ${fmtTime(b.exp)}`] : ['ok', 'On time'];
+        const load = Number.isFinite(b.load) ? b.load : b.loadTyp ? b.loadTyp.pct : null;
+        const bl = busyLevel(load);
+        html += `<li data-id="${esc(b.id)}" class="${trains.has(b.id) ? 'go' : ''}">
+          <span class="t">${fmtTime(b.sched)}</span>
+          <span class="dst"><b>${esc(b.dest)}</b><small>${esc(b.toc || '')}${b.calls.length ? ` · calling at ${esc(b.calls.slice(0, 6).join(', '))}${b.calls.length > 6 ? '…' : ''}` : ''}</small>
+            ${b.reason && (b.cancelled || late >= 5) ? `<small class="why">${esc(reasonText(b.reason, b.cancelled))}</small>` : ''}</span>
+          <span class="pl">${b.plat ? `Plat ${esc(b.plat)}` : ''}</span>
+          <span class="st ${st[0]}">${esc(st[1])}${bl ? `<i class="bz" style="--c:${bl.c}" title="${esc(bl.name)}${Number.isFinite(b.load) ? '' : ' (typical)'} · ${load}%"></i>` : ''}</span></li>`;
+      }
+      html += '</ol>';
+    }
+    if (d.tfl.length) {
+      const byLine = new Map();
+      for (const b of d.tfl) { if (!byLine.has(b.line)) byLine.set(b.line, []); byLine.get(b.line).push(b); }
+      html += '<h3 class="d-h">Next trains</h3>';
+      for (const [line, list] of byLine) {
+        const o = lineObjs.get(`tfl-${line}`);
+        html += `<div class="tflb"><p><i style="--c:${o ? esc(o.def.colour) : '#888'}"></i>${esc(list[0].lineName || line)}</p><ol class="board">`;
+        for (const b of list.slice(0, 8)) {
+          html += `<li data-id="${esc(b.id || '')}" class="${b.id && trains.has(b.id) ? 'go' : ''}"><span class="t">${mins(b.exp)}</span>
+            <span class="dst"><b>${esc(b.dest || '—')}</b></span><span class="pl">${esc(b.plat)}</span><span></span></li>`;
+        }
+        html += '</ol></div>';
+      }
+    }
+    if (!d.rail.length && !d.tfl.length) html += '<p class="d-sub">No departures known for the next two hours.</p>';
+    html += `<p class="d-foot">Updated ${fmtTime(d.at)} · click a train to find it on the map</p>`;
+    trainPanel.innerHTML = html;
+    trainPanel.querySelector('.d-close').onclick = () => { closeStation(); trainPanel.hidden = true; };
+    for (const li of trainPanel.querySelectorAll('li.go')) {
+      li.onclick = () => { const id = li.dataset.id; closeStation(); window.trainTracker.focusTrain(id); };
+    }
+  }
+
   function selectLine(id) {
+    closeStation();
     if (selectedId) select(null);
     selectedLine = id;
     for (const b of $('lines').querySelectorAll('.lname')) b.classList.toggle('on', b.dataset.line === id);

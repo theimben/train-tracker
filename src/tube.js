@@ -231,7 +231,7 @@ class TubeStore {
 
   async poll(log = console) {
     if (!this.ok) return;
-    const all = [];
+    const all = [], raw = [];
     let failed = 0;
     for (const mode of MODES) {
       try {
@@ -239,6 +239,12 @@ class TubeStore {
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         let rows = await r.json();
         if (!Array.isArray(rows)) continue;
+        // Kept as they come, for station departure boards.
+        for (const x of rows) {
+          raw.push({ st: norm(x.stationName), line: x.lineId, lineName: x.lineName,
+            dest: display(x.destinationName || x.towards || ''), plat: x.platformName || '',
+            exp: Date.parse(x.expectedArrival), vid: x.vehicleId || '' });
+        }
         if (mode === 'dlr') {
           if (!this.routes.dlr) await this.loadRoutes('dlr', log);
           rows = this.routes.dlr ? this.inferDlr(rows) : [];
@@ -261,6 +267,7 @@ class TubeStore {
     if (failed === MODES.length || !all.length) return;
     this.stats.polls++;
     this.stats.predictions = all.length;
+    this.raw = raw;
     const at = Date.now();
     this.ingest(all, at);
     // DLR trains are inferred afresh each poll, so one that was not found
@@ -413,6 +420,17 @@ class TubeStore {
     }
     this.dlrPrev = found.map(f => ({ id: f.id, dest: f.dest, idx: f.idx }));
     return out;
+  }
+
+  // Next arrivals at a station, by name, from the last poll.
+  board(name, now = Date.now()) {
+    const want = norm(name);
+    return (this.raw || [])
+      .filter(x => x.st === want && x.exp > now - 30e3)
+      .sort((a, b) => a.exp - b.exp)
+      .slice(0, 40)
+      .map(x => ({ line: x.line, lineName: x.lineName, dest: x.dest, plat: x.plat, exp: x.exp,
+        id: x.vid ? `U:${x.line}|${x.vid}` : null }));
   }
 
   ingest(rows, now = Date.now()) {

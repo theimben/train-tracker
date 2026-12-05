@@ -21,6 +21,7 @@ const darwin = require('./src/darwin');
 const { loadLocations, loadTocNames, loadDarwinTocNames } = require('./src/locations');
 const { Stats } = require('./src/stats');
 const { TypicalLoading } = require('./src/loading');
+const { Reasons } = require('./src/reasons');
 const crypto = require('crypto');
 const { TrackNetwork } = require('./src/track');
 const { Lines } = require('./src/lines');
@@ -108,6 +109,10 @@ if (DEMO) {
       : new TrainStore({ locations: places, tocNames: loadTocNames(), track, tag: 'T', src: 'trust' });
   }
 }
+// Wording for Darwin's delay and cancellation reason codes.
+const reasons = new Reasons({ file: path.join(__dirname, 'data', 'state', 'reasons.json'), log });
+if (!DEMO) { reasons.refresh(); setInterval(() => reasons.refresh(), 24 * 3600e3); }
+
 // Typical loading from the operators' published files (see src/loading.js).
 // TRUST reports by STANOX; the files use TIPLOCs, so each STANOX is matched
 // to the TIPLOCs recorded at the same spot.
@@ -414,6 +419,29 @@ const server = http.createServer((req, res) => {
       }
     });
     return;
+  }
+  // A station's departures: National Rail from Darwin, TfL from its own
+  // predictions. Any number of `name`s (an interchange can be named
+  // differently by each).
+  if (p === '/api/reasons') {
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=3600' });
+    return res.end(JSON.stringify({ late: reasons.data.late, cancel: reasons.data.cancel }));
+  }
+  if (p === '/api/board') {
+    const names = [...new Set(url.searchParams.getAll('name').map(n => n.slice(0, 80)))].slice(0, 6);
+    const rail = [], tfl = [];
+    const seen = new Set();
+    for (const n of names) {
+      const st = stats.stationTiplocs(n);
+      if (st && st.tpls.size && stores.darwin && stores.darwin.board) {
+        for (const b of stores.darwin.board(st.tpls)) if (!seen.has(b.id)) { seen.add(b.id); rail.push(b); }
+      }
+      if (stores.tube) for (const b of stores.tube.board(n)) tfl.push(b);
+    }
+    rail.sort((a, b) => a.sched - b.sched);
+    tfl.sort((a, b) => a.exp - b.exp);
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ names, at: Date.now(), rail: rail.slice(0, 40), tfl: tfl.slice(0, 40) }));
   }
   if (p === '/api/stats') {
     res.writeHead(200, { 'Content-Type': 'application/json' });

@@ -482,3 +482,28 @@ footer .credit { font-size: 11px; opacity: 0.85; }
 .legend[hidden], .note[hidden] { display: none; }
 
 .legend i.typ { border-color: #5b6573; }
+
+/* Why a train is late or cancelled. */
+.d-reason { margin: 8px 0; padding: 8px 10px; border-radius: 8px; background: #fff4e5; border-left: 3px solid #e76624; font-size: 13px; }
+.d-reason b { display: block; font-weight: 600; }
+
+/* Station departure boards. */
+.d-h { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted, #6b7280); margin: 14px 0 6px; }
+.board { list-style: none; margin: 0; padding: 0; }
+.board li { display: grid; grid-template-columns: 48px 1fr auto auto; gap: 8px; align-items: start;
+  padding: 7px 4px; border-bottom: 1px solid #eef0f3; font-size: 13px; }
+.board li.go { cursor: pointer; }
+.board li.go:hover { background: #f3f6fb; }
+.board .t { font-weight: 700; font-variant-numeric: tabular-nums; }
+.board .dst b { display: block; font-weight: 600; }
+.board .dst small { display: block; color: #6b7280; font-size: 11px; line-height: 1.35; }
+.board .dst small.why { color: #b4451b; }
+.board .pl { color: #6b7280; font-size: 12px; white-space: nowrap; }
+.board .st { font-size: 12px; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; }
+.board .st.ok { color: #13795b; }
+.board .st.warn { color: #9a6a00; }
+.board .st.bad { color: #b42318; font-weight: 600; }
+.board .bz { width: 9px; height: 9px; border-radius: 50%; background: var(--c); display: inline-block; }
+.tflb > p { margin: 10px 0 2px; font-weight: 600; font-size: 13px; display: flex; align-items: center; gap: 7px; }
+.tflb > p i { width: 12px; height: 4px; border-radius: 2px; background: var(--c); }
+.d-foot { margin-top: 10px; font-size: 11px; color: #6b7280; }

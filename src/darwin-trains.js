@@ -637,6 +637,43 @@ class DarwinStore {
     return this.typical.lookup({ uid: t.uid, hc: t.hc, day, tpls, depMin });
   }
 
+  // A departure board for a station: every train with a public departure
+  // from one of `tpls` from a few minutes ago to `aheadMin` minutes ahead.
+  board(tpls, now = Date.now(), aheadMin = 120) {
+    const out = [];
+    for (const t of this.trains.values()) {
+      const i = t.locs.findIndex(l => tpls.has(l.tpl) && l.ptd != null);
+      if (i < 0) continue;
+      const sched = ssdToEpoch(t.ssd, t.locs[i].ptd);
+      if (sched < now - 15 * 60e3 || sched > now + aheadMin * 60e3) continue;
+      const line = this.timeline(t);
+      const here = line[i];
+      const at = here.dep.at != null ? ssdToEpoch(t.ssd, here.dep.at) : null;
+      const et = here.dep.et != null ? ssdToEpoch(t.ssd, here.dep.et) : null;
+      // Gone more than a couple of minutes ago: off the board.
+      if (at && at < now - 2 * 60e3) continue;
+      const cancelled = !!(t.cancelled || here.cancelled);
+      const ends = [...t.locs].reverse().find(l => l.pta != null) || t.locs[t.locs.length - 1];
+      const name = l => (l.place ? l.place.name : l.tpl);
+      // Public stops still to come, for "calling at".
+      const calls = t.locs.slice(i + 1).filter(l => l.pta != null || l.ptd != null).map(name);
+      out.push({
+        id: `${this.tag}:${t.rid}`,
+        hc: t.hc,
+        toc: t.tocName || t.toc,
+        dest: name(ends),
+        origin: name(t.locs[0]),
+        sched, exp: at ?? et, departed: !!at, cancelled,
+        plat: here.plat || '',
+        calls: calls.slice(0, 30),
+        load: t.loading && Number.isFinite(t.loading.pct) ? t.loading.pct : null,
+        loadTyp: t.loading ? null : this.typicalAt(t, [t.locs[i].tpl], t.locs[i].ptd),
+        reason: cancelled ? (t.cancelReason || '') : (t.lateReason || ''),
+      });
+    }
+    return out.sort((a, b) => a.sched - b.sched);
+  }
+
   // Trains that call at one of `fromTpls` and later at one of `toTpls`, as
   // the stats page's route tracker wants them: when each was due and when it
   // actually went, in epoch ms. Public calls only, so a train running
