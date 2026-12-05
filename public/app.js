@@ -1102,6 +1102,7 @@
     shownIndex = null;
     stationsDirty = true;
     refreshStations();
+    miniLines();
     // Always one line of text, so ticking boxes never moves the list.
     const note = $('lines-note');
     if (note) note.textContent = anyLinesShown()
@@ -2062,6 +2063,110 @@
       setTimeout(connect, 3000);
     };
   }
+  // ---------- minimap: the whole of Great Britain, top of the right bar ----------
+  // The ticked lines, every train as a dot, and a box for what the main map
+  // is showing. Click or drag anywhere on it to take the main map there.
+  const MINI_BOUNDS = [[49.85, -8.3], [60.9, 2.0]];
+  let mini = null, miniView = null, miniDots = null, miniLineLayer = null;
+  const miniDotFor = new Map();
+  function initMini() {
+    const el = $('minimap');
+    if (!el || mini) return;
+    mini = L.map(el, {
+      zoomControl: false, attributionControl: false, dragging: false, scrollWheelZoom: false,
+      doubleClickZoom: false, boxZoom: false, keyboard: false, touchZoom: false, zoomSnap: 0,
+      preferCanvas: true,
+    });
+    mini.fitBounds(MINI_BOUNDS, { padding: [4, 4] });
+    const r = L.canvas({ padding: 0.1 });
+    fetch('/uk-outline.json').then(x => x.json()).then(g => {
+      L.geoJSON(g, { renderer: r, interactive: false,
+        style: { color: '#2a4456', weight: 1, fillColor: '#0f2230', fillOpacity: 1 } }).addTo(mini).bringToBack();
+    }).catch(() => { /* the lines and dots still show where things are */ });
+    miniLineLayer = L.layerGroup().addTo(mini);
+    miniDots = L.layerGroup().addTo(mini);
+    miniView = L.rectangle(map.getBounds(), {
+      renderer: r, interactive: false, color: '#ffb81c', weight: 1.5, fillColor: '#ffb81c', fillOpacity: 0.12,
+    }).addTo(mini);
+    // Zoomed right in, the box is smaller than a dot: a ring marks the spot.
+    const miniHere = L.circleMarker(map.getCenter(), {
+      renderer: r, interactive: false, radius: 7, color: '#ffb81c', weight: 2, fill: false,
+    }).addTo(mini);
+    const syncView = () => {
+      miniView.setBounds(map.getBounds());
+      miniHere.setLatLng(map.getCenter());
+      const sz = mini.latLngToContainerPoint(map.getBounds().getNorthEast())
+        .subtract(mini.latLngToContainerPoint(map.getBounds().getSouthWest()));
+      miniHere.setStyle({ opacity: Math.abs(sz.x) < 16 ? 1 : 0 });
+    };
+    syncView();
+    // Click or drag on the minimap: the main map follows the pointer.
+    let dragging = false;
+    const goTo = ev => {
+      const ll = mini.mouseEventToLatLng(ev);
+      if (followId) follow(null);
+      map.panTo(ll, { animate: !dragging, duration: 0.4 });
+    };
+    el.addEventListener('pointerdown', ev => {
+      dragging = true; el.setPointerCapture(ev.pointerId);
+      // From far out, a click means "show me round here".
+      if (map.getZoom() < 8) map.setView(mini.mouseEventToLatLng(ev), 10);
+      else goTo(ev);
+    });
+    el.addEventListener('pointermove', ev => { if (dragging) goTo(ev); });
+    const stop = () => { dragging = false; };
+    el.addEventListener('pointerup', stop);
+    el.addEventListener('pointercancel', stop);
+    map.on('move zoom', syncView);
+    new ResizeObserver(() => { mini.invalidateSize(); mini.fitBounds(MINI_BOUNDS, { padding: [4, 4] }); syncView(); }).observe(el);
+    miniLines();
+    miniTrains();
+    setInterval(miniTrains, 2000);
+  }
+  function miniLines() {
+    if (!miniLineLayer) return;
+    miniLineLayer.clearLayers();
+    for (const [id, o] of lineObjs) {
+      if (!shownLines.has(id)) continue;
+      for (const p of o.polys) {
+        L.polyline(p.getLatLngs(), { color: o.def.colour, weight: 1, opacity: 0.55, interactive: false }).addTo(miniLineLayer);
+      }
+    }
+  }
+  function miniTrains() {
+    if (!mini) return;
+    const seen = new Set();
+    for (const [id, e] of trains) {
+      if (!trainLayer.hasLayer(e.marker)) continue;
+      seen.add(id);
+      const ll = e.shown || e.marker.getLatLng();
+      let d = miniDotFor.get(id);
+      if (!d) {
+        d = L.circleMarker(ll, { radius: 1.6, stroke: false, fillOpacity: 0.95, interactive: false });
+        miniDots.addLayer(d);
+        miniDotFor.set(id, d);
+      } else d.setLatLng(ll);
+      d.setStyle({ fillColor: colourFor(e.data) });
+    }
+    for (const [id, d] of miniDotFor) if (!seen.has(id)) { miniDots.removeLayer(d); miniDotFor.delete(id); }
+  }
+  // Quick jumps to the places people most often want.
+  const JUMPS = {
+    london: [[51.40, -0.42], [51.62, 0.12]], birmingham: [[52.38, -2.05], [52.58, -1.7]],
+    manchester: [[53.38, -2.4], [53.56, -2.1]], leeds: [[53.72, -1.7], [53.86, -1.42]],
+    glasgow: [[55.78, -4.45], [55.92, -4.1]], edinburgh: [[55.88, -3.35], [56.0, -3.05]],
+    cardiff: [[51.42, -3.3], [51.55, -3.08]], uk: [[49.9, -6.5], [58.7, 1.8]],
+  };
+  for (const b of document.querySelectorAll('#jumps [data-jump]')) {
+    b.addEventListener('click', () => {
+      const box = JUMPS[b.dataset.jump];
+      if (!box) return;
+      if (followId) follow(null);
+      map.flyToBounds(box, { duration: 0.9 });
+    });
+  }
+  initMini();
+
   // ---------- the console header: clock and network figures ----------
   const clockFmt = new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',

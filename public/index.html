@@ -101,7 +101,23 @@
     </footer>
   </aside>
 
-  <aside id="train" hidden></aside>
+  <aside id="side" aria-label="Overview and details">
+    <section class="mini">
+      <div id="minimap" role="application" aria-label="Map of Great Britain: click or drag to move the main map"></div>
+      <div class="jumps" id="jumps">
+        <button type="button" data-jump="uk">All of Britain</button>
+        <button type="button" data-jump="london">London</button>
+        <button type="button" data-jump="birmingham">Birmingham</button>
+        <button type="button" data-jump="manchester">Manchester</button>
+        <button type="button" data-jump="leeds">Leeds</button>
+        <button type="button" data-jump="glasgow">Glasgow</button>
+        <button type="button" data-jump="edinburgh">Edinburgh</button>
+        <button type="button" data-jump="cardiff">Cardiff</button>
+      </div>
+    </section>
+    <p class="side-empty">Pick a train, station or line on the map to see its details here.</p>
+    <div id="train" hidden></div>
+  </aside>
 
   <div id="replay" hidden>
     <button type="button" id="rp-play" aria-label="Play">&#9654;</button>

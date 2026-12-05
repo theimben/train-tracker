@@ -30,7 +30,7 @@
   --accent: var(--amber);
   /* Older names some panels still use. */
   --ink: var(--text); --muted: var(--dim); --line: var(--rule); --panel: var(--console);
-  --hdr: 60px; --rail: 286px;
+  --hdr: 60px; --rail: 286px; --side: 340px;
   color-scheme: dark;
   font-family: 'Barlow Semi Condensed', 'Arial Narrow', system-ui, sans-serif;
   font-size: 15px;
@@ -42,9 +42,9 @@
 html, body { margin: 0; height: 100%; background: var(--bg); }
 body {
   display: grid; height: 100dvh; overflow: hidden;
-  grid-template-columns: var(--rail) minmax(0, 1fr);
+  grid-template-columns: var(--rail) minmax(0, 1fr) var(--side);
   grid-template-rows: auto minmax(0, 1fr);
-  grid-template-areas: "hdr hdr" "rail map";
+  grid-template-areas: "hdr hdr hdr" "rail map side";
 }
 a { color: #9cc7e6; }
 :focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
@@ -211,11 +211,27 @@ input[type="search"]:focus, select:focus { outline: 2px solid var(--amber); outl
 #panel footer .credit { font-size: 11.5px; line-height: 1.4; }
 
 /* ---------- the selected train, station or line ---------- */
-#train {
-  grid-area: map; justify-self: end; align-self: stretch; z-index: 1100; position: relative;
-  width: 360px; max-width: 100%; padding: 16px 16px 24px; overflow-y: auto;
+/* The right bar: Great Britain at a glance on top, details underneath. */
+#side {
+  grid-area: side; z-index: 1000; min-height: 0; display: flex; flex-direction: column;
   background: var(--console); border-left: 1px solid var(--rule);
-  box-shadow: -12px 0 30px rgba(0, 0, 0, 0.35);
+}
+.mini { flex: none; padding: 12px 12px 10px; border-bottom: 1px solid var(--rule); }
+#minimap {
+  height: 300px; border-radius: 6px; border: 1px solid var(--rule);
+  background: #061019; cursor: crosshair; touch-action: none;
+}
+#minimap.leaflet-container { background: #061019; }
+.jumps { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+.jumps button {
+  font-size: 13px; font-weight: 500; color: var(--dim); cursor: pointer;
+  background: none; border: 1px solid var(--rule); border-radius: 4px; padding: 2px 8px;
+}
+.jumps button:hover { color: var(--text); border-color: #33536a; background: var(--raised); }
+.side-empty { margin: 0; padding: 18px 16px; font-size: 14px; color: var(--dim); line-height: 1.5; }
+#side:has(#train:not([hidden])) .side-empty { display: none; }
+#train {
+  flex: 1 1 auto; min-height: 0; padding: 16px 16px 24px; overflow-y: auto;
   scrollbar-width: thin; scrollbar-color: var(--rule) transparent;
 }
 #train[hidden] { display: none; }
@@ -385,6 +401,10 @@ svg.crowd { display: block; margin: 6px 0 2px; }
 #rp-close { cursor: pointer; white-space: nowrap; }
 
 /* ---------- narrower screens ---------- */
+@media (max-width: 1360px) {
+  :root { --rail: 256px; --side: 310px; }
+  #minimap { height: 250px; }
+}
 @media (max-width: 1280px) {
   .kpi:nth-child(4) { display: none; }
 }
@@ -394,13 +414,20 @@ svg.crowd { display: block; margin: 6px 0 2px; }
 }
 @media (max-width: 860px) {
   :root { --rail: 240px; }
+  /* No room for a third column: details float over the map's right edge
+     when there is something to show, and the minimap waits for a wider screen. */
+  body { grid-template-columns: var(--rail) minmax(0, 1fr); grid-template-areas: "hdr hdr" "rail map"; }
+  #side { grid-area: map; justify-self: end; width: min(340px, 100%); z-index: 1100;
+    box-shadow: -12px 0 30px rgba(0, 0, 0, 0.35); }
+  #side:not(:has(#train:not([hidden]))) { display: none; }
+  .mini { display: none; }
   .kpis { display: none; }
   #console { gap: 10px; }
   .brand .badge { display: none; }
 }
 @media (max-width: 640px) {
   body {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) !important;
     grid-template-rows: auto minmax(0, 1fr) minmax(0, 36dvh);
     grid-template-areas: "hdr" "map" "rail";
   }
@@ -414,7 +441,7 @@ svg.crowd { display: block; margin: 6px 0 2px; }
   #key .key-body { right: 0; width: min(290px, calc(100vw - 20px)); }
   #panel { border-right: 0; border-top: 1px solid var(--rule); }
   #panel footer { display: none; }
-  #train { width: 100%; border-left: 0; }
+  #side { width: 100%; border-left: 0; }
   #replay { flex-wrap: wrap; margin-bottom: 10px; }
 }
 /* ================= stats ================= */

@@ -158,7 +158,10 @@ async function refreshDayCurve() {
   if (dayCurveFor === day && dayCurve) return;
   // A spread of 45 stations is plenty for the shape, and kind to TfL.
   const c = await crowding.lineCurve(Object.keys(crowding.stations).filter((_, i) => i % 6 === 0)).catch(() => null);
-  if (c) { dayCurve = c; dayCurveFor = day; }
+  // An all-zero curve means TfL did not answer properly (often just after a
+  // restart, while the crowding loop is busy): try again shortly.
+  if (c && c.some(v => v > 0)) { dayCurve = c; dayCurveFor = day; }
+  else setTimeout(refreshDayCurve, 10 * 60e3);
 }
 function dayShareSoFar() {
   if (!dayCurve) return null;
