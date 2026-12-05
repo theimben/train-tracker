@@ -76,7 +76,7 @@ class Replay {
     }
     for (const id of this.legs.keys()) if (!seen.has(id)) this.legs.delete(id);
     this.cur.frames.push([at, rows]);
-    if (this.cur.frames.length % 5 === 0) this.flush();
+    if (this.cur.frames.length === 1 || this.cur.frames.length % 5 === 0) this.flush();
   }
 
   file(key) { return path.join(this.dir, `${key}.json.gz`); }
