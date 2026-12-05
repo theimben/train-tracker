@@ -556,10 +556,23 @@
       </div>`;
     }
 
-    // Formation: how long the train is and how full, where published.
-    if (d && (d.length || d.coaches || d.loading || d.order || d.trainCat)) {
-      html += `<h3>The train</h3><div class="d-od">
-        ${d.length || d.coaches ? `<span class="t">Length</span><span>${d.length || d.coaches} coaches</span>` : ''}
+    // Formation: which units, how long, where it stops on the platform.
+    const cs = d && d.consist;
+    if (d && (d.length || d.coaches || d.loading || d.order || d.trainCat || cs)) {
+      // Units of the same class grouped: "2 × Class 387 Electrostar".
+      const groups = [];
+      if (cs) for (const u of cs.units) {
+        const g = groups.find(x => x.name === u.name);
+        if (g) g.units.push(u); else groups.push({ name: u.name, units: [u] });
+      }
+      html += `<h3>The train</h3>`;
+      if (cs) {
+        html += `<div class="units">${groups.map(g => `<div class="unit"><b>${g.units.length > 1 ? `${g.units.length} × ` : ''}${esc(g.name)}</b>
+          <small>${g.units.map(u => esc(u.unit)).join(', ')} · ${g.units[0].vehicles} coaches each${g.units[0].built ? ` · in service since ${esc(g.units[0].built)}` : ''}${g.units[0].maxMph ? ` · up to ${g.units[0].maxMph} mph` : ''}</small></div>`).join('')}</div>`;
+      }
+      html += `<div class="d-od">
+        ${cs ? `<span class="t">Length</span><span>${cs.coaches} coaches</span><span class="t">Seats</span><span>${cs.seats.toLocaleString()}</span>`
+          : d.length || d.coaches ? `<span class="t">Length</span><span>${d.length || d.coaches} coaches</span>` : ''}
         ${d.trainCat ? `<span class="t">Service</span><span>${esc(SERVICE[d.trainCat] || d.trainCat)}</span>` : ''}
         ${d.order ? `<span class="t">Stops</span><span>at the ${
           { first: 'front', second: 'middle', third: 'rear' }[d.order.place] || d.order.place
@@ -579,11 +592,13 @@
           <span>${pct}%${note}</span></div>`;
       };
       html += '<h3>How busy</h3>';
+      const seats = cs ? cs.seats : null;
+      const aboard = pct => (seats ? ` That's roughly ${Math.round((seats * pct) / 100).toLocaleString()} people, with ${seats.toLocaleString()} seats.` : '');
       if (live && live.coaches && live.coaches.length) {
-        html += `<p class="d-sub"><b>${esc(busyLevel(live.pct).name)}</b> · about ${live.pct}% full right now, coach by coach:</p><div class="bars">`
+        html += `<p class="d-sub"><b>${esc(busyLevel(live.pct).name)}</b> · about ${live.pct}% full right now.${aboard(live.pct)} Coach by coach:</p><div class="bars">`
           + live.coaches.map(c => bar(`Coach ${c.num || '–'}`, c.pct)).join('') + '</div>';
       } else if (live && Number.isFinite(live.pct)) {
-        html += `<p class="d-sub"><b>${esc(busyLevel(live.pct).name)}</b> · about ${live.pct}% full right now.</p>
+        html += `<p class="d-sub"><b>${esc(busyLevel(live.pct).name)}</b> · about ${live.pct}% full right now.${aboard(live.pct)}</p>
           <div class="bars">${bar('Whole train', live.pct)}</div>`;
       } else if (t.loadTyp && !typ.length) {
         html += `<p class="d-sub">Usually <b>${esc(busyLevel(t.loadTyp.pct).name.toLowerCase())}</b> here: about ${t.loadTyp.pct}% of seats taken (operator averages, not live).</p>`;
@@ -1148,6 +1163,50 @@
     if (id.startsWith('tfl-')) lineInfoTimer = setTimeout(() => fetchLineInfo(id), 60000);
   }
 
+  // ---- disruption (National Rail Knowledgebase incidents) ----
+  let INCIDENTS = [];
+  const incidentLayer = L.layerGroup().addTo(map);
+  const INCIDENT_KEY = 'traintracker.incidents';
+  let showIncidents = true;
+  try { showIncidents = localStorage.getItem(INCIDENT_KEY) !== 'off'; } catch { /* fine */ }
+  // Incidents naming any station on a line.
+  function incidentsForLine(def) {
+    const names = new Set((def.stations || []).map(x => x[0].toLowerCase()));
+    return INCIDENTS.filter(i => i.stations.some(st => names.has(st[0].toLowerCase())));
+  }
+  function incidentsHtml(list) {
+    if (!list.length) return '';
+    return `<div class="incs">${list.slice(0, 6).map(i => `<details class="inc ${i.planned ? 'planned' : 'unplanned'}">
+      <summary><b>${i.planned ? 'Engineering works' : 'Disruption'}</b> ${esc(i.summary)}</summary>
+      ${i.routes ? `<p class="d-sub">${esc(i.routes)}</p>` : ''}
+      <p class="d-sub">${esc(i.description.split('\n').slice(0, 6).join(' '))}</p>
+      ${i.end ? `<p class="d-foot">Until ${esc(new Date(i.end).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' }))}</p>` : ''}
+      ${i.link ? `<p class="d-foot"><a href="${esc(i.link)}" target="_blank" rel="noopener">More on National Rail</a></p>` : ''}
+    </details>`).join('')}</div>`;
+  }
+  // Unplanned disruption on the map: a warning sign at the first station it names.
+  function drawIncidents() {
+    incidentLayer.clearLayers();
+    if (!showIncidents) return;
+    for (const i of INCIDENTS) {
+      if (i.planned || !i.stations.length) continue;
+      const [name, lat, lon] = i.stations[0];
+      const m = L.marker([lat, lon], {
+        icon: L.divIcon({ className: 'inc-pin', html: '<span>!</span>', iconSize: [22, 22], iconAnchor: [11, 11] }),
+        title: i.summary, zIndexOffset: 500,
+      });
+      m.bindTooltip(`<b>${esc(name)}</b><br>${esc(i.summary)}`, { direction: 'top', className: 'line-tip' });
+      m.on('click', () => { layerClickAt = performance.now(); openStation([name]); });
+      incidentLayer.addLayer(m);
+    }
+  }
+  async function loadIncidents() {
+    const d = await fetch('/api/incidents').then(r => r.json()).catch(() => null);
+    if (d && Array.isArray(d.incidents)) { INCIDENTS = d.incidents; drawIncidents(); }
+  }
+  loadIncidents();
+  setInterval(loadIncidents, 5 * 60e3);
+
   // ---- reason codes to words ----
   let REASONS = { late: {}, cancel: {} };
   fetch('/api/reasons').then(r => r.json()).then(d => { REASONS = d; }).catch(() => {});
@@ -1163,7 +1222,7 @@
 
   // ---- station departure boards ----
   let stationFor = null, stationTimer = null, stationData = null;
-  function closeStation() { stationFor = null; stationData = null; stationCrowd = null; clearTimeout(stationTimer); }
+  function closeStation() { stationFor = null; stationData = null; stationCrowd = null; stationInfo = null; clearTimeout(stationTimer); }
   function openStation(names) {
     if (selectedId) select(null);
     if (selectedLine) selectLine(null);
@@ -1218,9 +1277,33 @@
       <p class="d-foot">Shaded: a usual ${esc(new Date().toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'Europe/London' }))}. Dot: now. From TfL.</p>`;
   }
 
+  // Facilities, from the Knowledgebase.
+  let stationInfo = null;
+  function infoHtml(f) {
+    const have = Object.entries(f.facilities).filter(([, v]) => v === true).map(([k]) => k);
+    const not = Object.entries(f.facilities).filter(([, v]) => v === false).map(([k]) => k);
+    return `<h3 class="d-h">At the station</h3>
+      <div class="d-od">
+        ${f.staffing ? `<span class="t">Staff</span><span>${esc(f.staffing)}</span>` : ''}
+        ${f.stepFree ? `<span class="t">Step-free</span><span>${esc(f.stepFree)}</span>` : ''}
+        ${f.operator ? `<span class="t">Run by</span><span>${esc(f.operator)}</span>` : ''}
+        ${f.bikeSpaces != null ? `<span class="t">Bikes</span><span>${f.bikeSpaces} spaces</span>` : ''}
+        ${f.carSpaces != null ? `<span class="t">Car park</span><span>${f.carSpaces} spaces</span>` : ''}
+      </div>
+      ${f.stepFreeNote ? `<p class="d-sub">${esc(f.stepFreeNote)}</p>` : ''}
+      <div class="facs">${have.map(k => `<span class="fac yes">✓ ${esc(k)}</span>`).join('')}${not.map(k => `<span class="fac no">✕ ${esc(k)}</span>`).join('')}</div>
+      <p class="d-foot">From National Rail's station information.</p>`;
+  }
+
   async function fetchStation() {
     const names = stationFor;
     if (!names) return;
+    if (!stationInfo) {
+      fetch('/api/board?' + names.map(n => `name=${encodeURIComponent(n)}`).join('&')).then(r => r.json()).then(b => {
+        if (stationFor !== names || !b.crs || !b.crs.length) return null;
+        return fetch(`/api/station-info?crs=${b.crs[0]}`).then(r => (r.ok ? r.json() : null));
+      }).then(f => { if (f && stationFor === names) { stationInfo = f; if (stationData) renderStation(); } }).catch(() => {});
+    }
     fetchCrowd(names).then(c => { if (stationFor === names) { stationCrowd = c; if (stationData) renderStation(); } });
     try {
       const q = names.map(n => `name=${encodeURIComponent(n)}`).join('&');
@@ -1271,7 +1354,10 @@
         html += '</ol></div>';
       }
     }
+    const here = INCIDENTS.filter(i => i.stations.some(st => names.some(n => n.toLowerCase() === st[0].toLowerCase())));
+    if (here.length) html = html.replace('</div>', `</div>${incidentsHtml(here)}`);
     if (stationCrowd && stationCrowd.curve) html += crowdHtml(stationCrowd);
+    if (stationInfo) html += infoHtml(stationInfo);
     if (!d.rail.length && !d.tfl.length) html += '<p class="d-sub">No departures known for the next two hours.</p>';
     html += `<p class="d-foot">Updated ${fmtTime(d.at)} · click a train to find it on the map</p>`;
     trainPanel.innerHTML = html;
@@ -1355,6 +1441,7 @@
         <button class="d-close" title="Close" aria-label="Close">&times;</button>
       </div>
       <div class="d-toc">${esc(d.between)}</div>
+      ${incidentsHtml(incidentsForLine(d))}
       <div class="d-pills">
         ${d.metres ? `<span class="pill" style="--c:${esc(d.colour)}">${Math.round(d.metres / 1609.344)} miles</span>` : ''}
         ${onTimePct !== null ? `<span class="pill" style="--c:${
@@ -1714,6 +1801,13 @@
   });
   applyColourBy();
   setInterval(() => { if (colourBy === 'busy' && keyOpen) applyColourBy(); }, 10000);
+
+  $('incidents-on').checked = showIncidents;
+  $('incidents-on').addEventListener('change', e => {
+    showIncidents = e.target.checked;
+    try { localStorage.setItem(INCIDENT_KEY, showIncidents ? 'on' : 'off'); } catch { /* fine */ }
+    drawIncidents();
+  });
 
   $('basemap').addEventListener('change', e => {
     applyBasemap(e.target.value);

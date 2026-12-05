@@ -202,6 +202,7 @@ class Stats {
     this.history.push({
       lines: lines.n,
       linePerf: lines.perf,
+      ppm: this.rtppm && this.rtppm.latest && this.rtppm.latest.national ? this.rtppm.latest.national.ppm : null,
       t: l.at,
       onMap: l.onMap,
       types: l.types,

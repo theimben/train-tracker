@@ -557,3 +557,28 @@ svg.crowd { display: block; margin: 6px 0 2px; }
 .st-linehead .stt { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--st-ink2); }
 .st-linehead .stt b { display: inline-grid; place-items: center; min-width: 16px; height: 16px; padding: 0 3px; border-radius: 8px; font-size: 10px; color: #0b0b0b; }
 .st-linehead p { flex-basis: 100%; margin: 0; font-size: 13px; color: var(--st-ink2); }
+
+/* Units making up a train. */
+.units { display: grid; gap: 6px; margin: 4px 0 8px; }
+.unit { padding: 8px 10px; border-radius: 8px; background: #f3f6fb; }
+.unit b { display: block; font-size: 14px; }
+.unit small { color: #6b7280; font-size: 12px; }
+
+/* Disruption. */
+.inc-pin span { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%;
+  background: #e76624; color: #fff; font-weight: 800; font-size: 13px; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+.incs { display: grid; gap: 6px; margin: 8px 0; }
+.inc { border-radius: 8px; padding: 7px 10px; font-size: 13px; background: #fff4e5; border-left: 3px solid #e76624; }
+.inc.planned { background: #f1f4f9; border-left-color: #6b7280; }
+.inc summary { cursor: pointer; line-height: 1.35; }
+.inc summary b { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: #9a3f12; }
+.inc.planned summary b { color: #4b5563; }
+.facs { display: flex; flex-wrap: wrap; gap: 5px; margin: 6px 0; }
+.fac { font-size: 12px; padding: 2px 8px; border-radius: 10px; }
+.fac.yes { background: #e8f6ee; color: #13795b; }
+.fac.no { background: #f3f4f6; color: #9aa1ab; }
+
+.st-incs { display: grid; gap: 8px; max-height: 360px; overflow: auto; }
+.st-inc { padding: 9px 12px; border-radius: 10px; background: #2a2622; border-left: 3px solid #f18a59; }
+.st-inc b { display: block; font-size: 13px; font-weight: 600; }
+.st-inc span { font-size: 12px; color: var(--st-ink2); }

@@ -379,6 +379,10 @@
         note: `${num(n.late15)} trains 15+ min late`, spark: spark(series(h => h.avgLate), C.orange) },
       { label: 'Trains on the map', value: num(n.onMap),
         note: `${num(n.types.passenger)} passenger · ${num(n.types.freight)} freight · ${num(n.types.tfl)} TfL`, spark: spark(series(h => h.onMap), C.aqua) },
+      ...(data.rtppm && data.rtppm.national && data.rtppm.national.ppm != null ? [{
+        label: 'Official punctuality today (PPM)', value: String(data.rtppm.national.ppm), unit: '%',
+        note: `${num(data.rtppm.national.onTime)} of ${num(data.rtppm.national.total)} trains on time · last hour ${data.rtppm.national.rolling ?? '–'}%`,
+        spark: spark(series(h => h.ppm), C.blue) }] : []),
       { label: 'Cancelled today', value: num(n.cancellations.cancelled),
         note: n.cancellations.trains ? `of ${num(n.cancellations.trains)} timetabled · ${num(n.cancellations.part)} part-cancelled` : 'Waiting for the timetable',
         spark: spark(series(h => h.cancelled), C.yellow) },
@@ -431,6 +435,17 @@
     }
     grid.appendChild(card('Most delayed right now', 'Click one to find it on the map', list, null, 'wide'));
 
+    // Disruption now, from National Rail.
+    const inc = (data.incidents || []).filter(i => !i.planned);
+    const eng = (data.incidents || []).filter(i => i.planned);
+    const box = document.createElement('div');
+    box.className = 'st-incs';
+    box.innerHTML = inc.length ? inc.map(i => `<div class="st-inc"><b>${esc(i.summary)}</b>
+        <span>${esc(i.operators.map(o => o.name).join(', '))}${i.routes ? ` · ${esc(i.routes)}` : ''}</span></div>`).join('')
+      : '<p class="st-empty">No unplanned disruption reported right now.</p>';
+    grid.appendChild(card('Disruption now', `${inc.length} unplanned problem${inc.length === 1 ? '' : 's'} and ${eng.length} engineering works or planned changes in force, from National Rail`,
+      box, eng.length ? { head: ['Engineering works and planned changes', 'Operators', 'Until'], rows: eng.map(i => [i.summary, i.operators.map(o => o.name).join(', '), i.end ? day(i.end) : '–']) } : null, 'wide'));
+
     // Passengers: an estimate from the published yearly totals.
     const P = data.passengers;
     if (P) {
@@ -477,6 +492,19 @@
         max: 100, fmt: v => `${v}%`, colors: [C.blue],
       }) : empty('No operator has three or more trains with delay figures on the map yet.'),
       ops.length ? { head: ['Operator', 'Trains', 'On time', 'Average delay', 'Worst'], rows: ops.map(o => [o.name, o.trains, `${o.onTimePct}%`, `${o.avgLate} min`, `+${o.worst}`]) } : null, 'wide'));
+
+    const R = data.rtppm;
+    if (R && R.operators && R.operators.length) {
+      const list = R.operators.filter(o => o.ppm != null && o.total >= 5).sort((a, b) => b.ppm - a.ppm);
+      grid.appendChild(card('Official punctuality today (PPM)', `Network Rail's Public Performance Measure: trains reaching their destination within 5 minutes (10 for long distance), today so far. Nationally ${R.national.ppm}%.`,
+        host => barChart(host, {
+          rows: list.map(o => ({ label: o.name, value: o.ppm, parts: [o.ppm],
+            tip: `<b>${o.ppm}%</b> PPM today${o.rolling != null ? ` · ${o.rolling}% in the last hour` : ''}<br><span>${esc(o.name)} · ${num(o.onTime)} of ${num(o.total)} on time, ${num(o.cancelVeryLate)} cancelled or very late</span>` })),
+          max: 100, fmt: v => `${v}%`, colors: [C.blue],
+        }),
+        { head: ['Operator', 'PPM today', 'Last hour', 'Trains', 'On time', 'Late', 'Cancelled / very late'],
+          rows: list.map(o => [o.name, `${o.ppm}%`, o.rolling != null ? `${o.rolling}%` : '–', o.total, o.onTime, o.late, o.cancelVeryLate]) }, 'wide'));
+    }
 
     const byLate = ops.slice().sort((a, b) => b.avgLate - a.avgLate).slice(0, 15);
     grid.appendChild(card('Average delay by operator', 'Minutes late on average, worst first',

@@ -561,6 +561,7 @@ class DarwinStore {
       cancelled: !!t.cancelled,
       cancelReasonCode: t.cancelReason || '',
       lateReasonCode: t.lateReason || '',
+      consist: this.consistFor(t),
       terminated: !!t.terminated,
       origin: first ? { name: first.place ? first.place.name : first.tpl,
                         sched: toEpoch(first.schedDep ?? first.best),
@@ -630,6 +631,18 @@ class DarwinStore {
   }
 
   // When a train's timetable says it should be finished.
+  // The units making up this train, from the allocation and consist feed,
+  // matched on headcode, date and where and when it starts.
+  consistFor(t) {
+    if (!this.consist || !t.locs.length) return null;
+    const o = t.locs[0];
+    const secs = o.wtd ?? o.ptd ?? o.wtp;
+    if (secs == null) return null;
+    const m = Math.floor(secs / 60) % 1440;
+    const hhmm = `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+    return this.consist.get(t.hc, t.ssd, o.tpl, hhmm);
+  }
+
   // Typical loading for this train leaving one of `tpls`, on its own day.
   typicalAt(t, tpls, depSecs) {
     if (!this.typical || !t.ssd) return null;

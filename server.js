@@ -25,6 +25,10 @@ const { Reasons } = require('./src/reasons');
 const { Extras } = require('./src/extras');
 const { Replay } = require('./src/replay');
 const { Crowding } = require('./src/crowding');
+const { ConsistStore } = require('./src/consist');
+const { Rtppm } = require('./src/rtppm');
+const { Incidents } = require('./src/incidents');
+const { KbStations } = require('./src/kbstations');
 const crypto = require('crypto');
 const { TrackNetwork } = require('./src/track');
 const { Lines } = require('./src/lines');
@@ -114,6 +118,14 @@ if (DEMO) {
 }
 // The extra data products (consist, TD, RTPPM, Knowledgebase, TSR).
 const extras = new Extras({ log });
+const consist = new ConsistStore({ log });
+extras.on('consist', xml => consist.ingest(xml));
+const rtppm = new Rtppm();
+extras.on('rtppm', text => rtppm.ingest(text));
+const incidents = new Incidents();
+extras.on('incidents', xml => incidents.ingest(xml));
+const kbStations = new KbStations({ extras });
+if (stores.darwin) stores.darwin.consist = consist;
 if (!DEMO) extras.start();
 
 // How busy Underground stations are (TfL crowding API).
@@ -224,6 +236,7 @@ const stats = new Stats({
 });
 const statsTrains = () => [...lastSent.values()];
 stats.reasons = reasons.data;
+stats.rtppm = rtppm;
 // Where every train was, once a minute, for playing the last day back.
 const replay = new Replay({ dir: path.join(__dirname, 'data', 'state', 'replay'), log });
 setInterval(() => { try { replay.frame(statsTrains()); } catch (e) { log.error(`replay: ${e.message}`); } }, 60 * 1000);
@@ -385,7 +398,7 @@ const server = http.createServer((req, res) => {
       };
     }
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ feed: FEED, feeds: FEEDS, merged: mergedSummary(), perFeed: per, extras: extras.summary(), typicalLoading: { files: typical.summary(), onMap: (() => { let live = 0, typ = 0; for (const t of lastSent.values()) { if (Number.isFinite(t.load)) live++; else if (t.loadTyp) typ++; } return { live, typical: typ }; })() }, tflRail: TFL_RAIL.map(g => ({ name: g.name, using: g.use || null, counts: g.counts || null })),
+    return res.end(JSON.stringify({ feed: FEED, feeds: FEEDS, merged: mergedSummary(), perFeed: per, extras: extras.summary(), consist: consist.summary(), rtppmAt: rtppm.latest && rtppm.latest.at, incidentsNow: incidents.current().length, typicalLoading: { files: typical.summary(), onMap: (() => { let live = 0, typ = 0; for (const t of lastSent.values()) { if (Number.isFinite(t.load)) live++; else if (t.loadTyp) typ++; } return { live, typical: typ }; })() }, tflRail: TFL_RAIL.map(g => ({ name: g.name, using: g.use || null, counts: g.counts || null })),
       wikipediaTitlesNotFound: wikiMisses() }, null, 2));
   }
   // Everything known about one train, fetched when the panel opens it. Kept
@@ -488,6 +501,17 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Encoding': 'gzip', 'Cache-Control': 'no-cache' });
     return res.end(gz);
   }
+  if (p === '/api/incidents') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ at: incidents.at, incidents: incidents.current() }));
+  }
+  if (p === '/api/station-info') {
+    kbStations.get(url.searchParams.get('crs')).then(out => {
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=3600' });
+      res.end(JSON.stringify(out));
+    }).catch(e => { res.writeHead(404, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: e.message })); });
+    return;
+  }
   if (p === '/api/crowding') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify({ at: Date.now(), stations: crowding.all() }));
@@ -517,11 +541,13 @@ const server = http.createServer((req, res) => {
     rail.sort((a, b) => a.sched - b.sched);
     tfl.sort((a, b) => a.exp - b.exp);
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ names, at: Date.now(), rail: rail.slice(0, 40), tfl: tfl.slice(0, 40) }));
+    const crs = [...new Set(names.map(n => (stats.stations.find(x => x[0].toLowerCase() === n.toLowerCase()) || [])[3]).filter(Boolean))];
+    return res.end(JSON.stringify({ names, crs, at: Date.now(), rail: rail.slice(0, 40), tfl: tfl.slice(0, 40) }));
   }
   if (p === '/api/stats') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ ...stats.api(statsTrains(), stores.darwin), passengers: stats.passengers(dayShareSoFar()) }));
+    return res.end(JSON.stringify({ ...stats.api(statsTrains(), stores.darwin), passengers: stats.passengers(dayShareSoFar()),
+      rtppm: rtppm.latest, incidents: incidents.current() }));
   }
   if (p === '/api/stats/line') {
     stats.lineStations = Object.fromEntries((stores.tube ? stores.tube.lineDefs() : []).map(d => [d.id, (d.stations || []).map(x => x[0])]));
