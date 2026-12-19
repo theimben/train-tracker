@@ -163,6 +163,20 @@ class Buses {
     return { enabled: true, at: this.at, error: this.error, buses: out };
   }
 
+  // For checking what BODS answers: counts per line name and a sample of tags.
+  async debug(q) {
+    if (!this.key) return { enabled: false };
+    const t0 = Date.now();
+    const xml = await this.get(q.replace(/api_key=[^&]*&?/g, ''));
+    const list = parse(xml, Date.now());
+    const lines = {};
+    for (const b of list) lines[b.line] = (lines[b.line] || 0) + 1;
+    const first = xml.split('<VehicleActivity>')[1] || '';
+    return { ms: Date.now() - t0, bytes: xml.length, vehicles: list.length, lines,
+      sample: first.replace(/\s+/g, ' ').slice(0, 1500), how: Object.fromEntries(this.how),
+      wanted: [...this.wanted.keys()] };
+  }
+
   summary() {
     return { enabled: this.enabled, at: this.at, routes: this.wanted.size, known: this.buses.size,
       lastCount: this.lastCount || 0, lastRoutes: this.lastRoutes || 0, error: this.error };

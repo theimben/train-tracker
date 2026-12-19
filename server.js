@@ -287,6 +287,7 @@ stats.siteUrl = process.env.SITE_URL || '';
 const { Disruptions } = require('./src/disruption');
 const disruptions = new Disruptions({ incidents, stats, log });
 const buses = new Buses({ log });
+const LONDON_BOX = [-0.56, 51.27, 0.34, 51.70];
 // The area a bus route covers, a little wider, for asking BODS for its buses.
 function busRouteBox(r) {
   let w = 180, s = 90, e = -180, n = -90;
@@ -574,6 +575,19 @@ const server = http.createServer((req, res) => {
     return res.end(JSON.stringify({ ...hello(), trains: [...lastSent.values()], summary: mergedSummary() }));
   }
   // Raw samples from the extra feeds, to check their format (admin only).
+  if (p === '/api/admin/bods') {
+    // What Bus Open Data answers for a query (no key shown): ?q=lineRef=73&boundingBox=...
+    const want = process.env.ADMIN_TOKEN || '';
+    const got = String(req.headers['x-admin-token'] || '');
+    if (!(want.length >= 16 && got.length === want.length && crypto.timingSafeEqual(Buffer.from(got), Buffer.from(want)))) {
+      res.writeHead(403, { 'Content-Type': 'application/json' });
+      return res.end('{"error":"Wrong admin token"}');
+    }
+    buses.debug(String(url.searchParams.get('q') || '')).then(d => {
+      res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(d));
+    }).catch(e => { res.writeHead(502, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: e.message })); });
+    return;
+  }
   if (p === '/api/admin/keys' && req.method === 'POST') {
     // Set API keys without editing the server: { "BODS_API_KEY": "...", "TFL_APP_KEY": "..." }.
     const want = process.env.ADMIN_TOKEN || '';
@@ -768,8 +782,10 @@ const server = http.createServer((req, res) => {
     if (!buses.enabled) { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end('{"enabled":false}'); }
     const ids = [...new Set(String(url.searchParams.get('lines') || '').toLowerCase().split(',')
       .map(x => x.trim()).filter(x => /^[a-z0-9-]{1,12}$/.test(x)))].slice(0, 40);
+    // The route's own area when its shape is known; otherwise (TfL busy)
+    // all of Greater London, which still finds it by its number.
     Promise.all(ids.map(id => busRoutes.route(id).catch(() => null))).then(rs => {
-      const v = buses.forRoutes(rs.filter(Boolean).map(r => ({ id: r.id, box: busRouteBox(r) })));
+      const v = buses.forRoutes(ids.map((id, i) => ({ id, box: (rs[i] && busRouteBox(rs[i])) || LONDON_BOX })));
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(v));
     }).catch(e => { res.writeHead(500, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: e.message })); });
