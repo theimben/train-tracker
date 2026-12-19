@@ -287,6 +287,12 @@ stats.siteUrl = process.env.SITE_URL || '';
 const { Disruptions } = require('./src/disruption');
 const disruptions = new Disruptions({ incidents, stats, log });
 const buses = new Buses({ log });
+// The area a bus route covers, a little wider, for asking BODS for its buses.
+function busRouteBox(r) {
+  let w = 180, s = 90, e = -180, n = -90;
+  for (const pth of r.paths || []) for (const [la, lo] of pth) { w = Math.min(w, lo); e = Math.max(e, lo); s = Math.min(s, la); n = Math.max(n, la); }
+  return w > e ? null : [w - 0.01, s - 0.01, e + 0.01, n + 0.01];
+}
 const busRoutes = new BusRoutes({ dir: path.join(__dirname, 'data', 'state', 'busroutes'), log });
 if (!DEMO) busRoutes.list().catch(() => {});
 const planner = new Planner({ stats, getDarwin: () => stores.darwin, typical, numbatLinks, log, disruptions,
@@ -749,10 +755,8 @@ const server = http.createServer((req, res) => {
       if (!r) { res.writeHead(404, { 'Content-Type': 'application/json' }); return res.end('{"error":"No such route"}'); }
       let live;
       if (url.searchParams.get('live') === '1') {
-        let w = 180, s2 = 90, e = -180, n = -90;
-        for (const pth of r.paths) for (const [la, lo] of pth) { w = Math.min(w, lo); e = Math.max(e, lo); s2 = Math.min(s2, la); n = Math.max(n, la); }
-        const v = buses.inView(w - 0.01, s2 - 0.01, e + 0.01, n + 0.01);
-        live = { enabled: v.enabled, at: v.at || 0, buses: (v.buses || []).filter(b => String(b.line).toLowerCase() === r.id) };
+        const v = buses.forRoutes([{ id: r.id, box: busRouteBox(r) }]);
+        live = { enabled: v.enabled, at: v.at || 0, buses: v.buses || [] };
       }
       res.writeHead(200, { 'Content-Type': 'application/json', ...(live ? {} : { 'Cache-Control': 'public, max-age=86400' }) });
       res.end(JSON.stringify({ ...r, live }));
@@ -760,9 +764,16 @@ const server = http.createServer((req, res) => {
     return;
   }
   if (p === '/api/buses') {
-    const [w, s1, e, n] = String(url.searchParams.get('bbox') || '').split(',').map(Number);
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify(buses.inView(w, s1, e, n)));
+    // Only the buses on the routes asked for (the ones ticked in the list).
+    if (!buses.enabled) { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end('{"enabled":false}'); }
+    const ids = [...new Set(String(url.searchParams.get('lines') || '').toLowerCase().split(',')
+      .map(x => x.trim()).filter(x => /^[a-z0-9-]{1,12}$/.test(x)))].slice(0, 40);
+    Promise.all(ids.map(id => busRoutes.route(id).catch(() => null))).then(rs => {
+      const v = buses.forRoutes(rs.filter(Boolean).map(r => ({ id: r.id, box: busRouteBox(r) })));
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(v));
+    }).catch(e => { res.writeHead(500, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: e.message })); });
+    return;
   }
   if (p === '/api/plan') {
     const q = url.searchParams;

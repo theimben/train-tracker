@@ -762,6 +762,7 @@
   const KNOWN_KEY = 'traintracker.knownlines';
 
   let shownLines = new Set();
+  let busKick = null;   // set by the bus section: refetch which buses to show
   let linesSaved = false;
   try {
     const saved = localStorage.getItem(LINES_KEY);
@@ -830,7 +831,8 @@
     if (!o) return;
     shownIndex = null;
     if (on) { showLine(o); shownLines.add(id); }
-    else {
+    if (o.def.lazy && busKick) busKick();
+    if (!on) {
       for (const p of o.polys) lineLayer.removeLayer(p);
       for (const h of o.hits) lineLayer.removeLayer(h);
       for (const x of o.extra || []) lineLayer.removeLayer(x);
@@ -1484,7 +1486,7 @@
     clearTimeout(lineInfoTimer);
     lineSig = null;
     if (lineInfoFor !== id) { lineInfoData = null; lineInfoFor = null; }
-    if (busOn) loadBuses();   // only the open route's buses, or all again
+    if (busKick) busKick();   // an open bus route shows its buses too
     if (!id) { trainPanel.hidden = true; return; }
     trainPanel.hidden = false;
     const lo = lineObjs.get(id);
@@ -1542,7 +1544,6 @@
       li.onclick = () => map.setView([+li.dataset.lat, +li.dataset.lon], Math.max(map.getZoom(), 16));
     }
     // The buses themselves, on the map, while the route is open.
-    if (live && live.enabled && !busOn && $('buses-on')) { $('buses-on').checked = true; setBuses(true); }
     lineTimer = setTimeout(() => renderBusRoute(o), 30000);
   }
 
@@ -2371,15 +2372,15 @@
   }
 
   // ---------- buses (Bus Open Data Service) ----------
-  // Live positions of local buses in England, fetched for the area in view
-  // once zoomed in far enough to tell them apart. Drawn as red badges with the
-  // route number close up, small squares further out; they glide between
-  // updates (positions come every 30 seconds or so).
-  const BUS_ZOOM = 12;
-  const busLayer = L.layerGroup();
+  // Like trains, buses only show on the routes ticked in the line list (and
+  // the route open in the panel). The server only fetches those routes, so a
+  // few ticked routes cost little however many buses run in the country.
+  // Drawn as red badges with the route number close up, small squares
+  // further out; they glide between updates (every 30 seconds or so).
+  const BUS_MAX_ROUTES = 40;
+  const busLayer = L.layerGroup().addTo(map);
   const busMarks = new Map();
-  let busOn = false, busTimer = null, busReq = 0;
-  try { busOn = localStorage.getItem('traintracker.buses') === '1'; } catch { /* fine */ }
+  let busTimer = null, busReq = 0;
   const busNote = t => { const el = $('buses-note'); if (el) el.textContent = t; };
   const OCC_WORDS = { seatsAvailable: 'Seats available', standingAvailable: 'Standing room only', full: 'Full' };
   function busIcon(b, z) {
@@ -2398,31 +2399,38 @@
     return `<b>Bus ${esc(b.line || '')}</b>${b.dest ? ` to ${esc(b.dest)}` : ''}<br><span class="tip-sub">${esc(b.op || '')}${
       b.occ ? ` · ${esc(OCC_WORDS[b.occ] || b.occ)}` : ''} · ${ago < 90 ? `${ago} s ago` : `${Math.round(ago / 60)} min ago`}</span>`;
   }
+  // The bus routes whose buses are wanted: ticked ones, plus the open one.
+  function wantedBusRoutes() {
+    const ids = [];
+    const open = selectedLine && lineObjs.get(selectedLine);
+    if (open && open.def.lazy) ids.push(String(open.def.bus));
+    for (const id of shownLines) {
+      const o = lineObjs.get(id);
+      if (o && o.def.lazy && !ids.includes(String(o.def.bus))) ids.push(String(o.def.bus));
+    }
+    return ids;
+  }
+  function clearBuses() { busLayer.clearLayers(); busMarks.clear(); }
   async function loadBuses() {
     clearTimeout(busTimer);
-    if (!busOn) return;
+    const all = wantedBusRoutes();
+    if (!all.length) { busReq++; clearBuses(); busNote('tick bus routes in Lines to see their buses'); return; }
     busTimer = setTimeout(loadBuses, 15000);
-    const z = map.getZoom();
-    if (z < BUS_ZOOM) {
-      busLayer.clearLayers(); busMarks.clear();
-      busNote('zoom in to see them');
-      return;
-    }
-    const b = map.getBounds();
+    const ids = all.slice(0, BUS_MAX_ROUTES);
     const mine = ++busReq;
     let d;
-    try { d = await fetch(`/api/buses?bbox=${[b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map(x => x.toFixed(4)).join(',')}`).then(r => r.json()); }
+    try { d = await fetch(`/api/buses?lines=${encodeURIComponent(ids.join(','))}`).then(r => r.json()); }
     catch { busNote('could not reach the server'); return; }
-    if (mine !== busReq || !busOn) return;
-    if (!d.enabled) { busNote('needs a free Bus Open Data key on the server'); return; }
-    if (d.tooWide) { busNote('zoom in to see them'); return; }
-    busNote(d.buses.length ? `${d.buses.length} in view` : d.at ? 'none reporting here' : 'loading…');
+    if (mine !== busReq) return;
+    if (!d.enabled) { clearBuses(); busNote('needs a free Bus Open Data key on the server'); return; }
+    const more = all.length > ids.length ? ` (first ${ids.length} of ${all.length} routes)` : '';
+    busNote(d.buses.length ? `${d.buses.length} on ${ids.length === 1 ? 'the ticked route' : 'ticked routes'}${more}`
+      : d.at ? `none reporting on ticked routes${more}` : 'loading…');
+    const z = map.getZoom();
+    const want = new Set(ids.map(x => x.toLowerCase()));
     const seen = new Set();
-    // A bus route open in the panel: only its buses.
-    const fo = selectedLine && lineObjs.get(selectedLine);
-    const only = fo && fo.def.lazy ? String(fo.def.bus).toLowerCase() : null;
     for (const x of d.buses) {
-      if (only && String(x.line).toLowerCase() !== only) continue;
+      if (!want.has(String(x.line).toLowerCase())) continue;
       seen.add(x.id);
       let m = busMarks.get(x.id);
       if (!m) {
@@ -2439,27 +2447,18 @@
     }
     for (const [id, m] of busMarks) if (!seen.has(id)) { busLayer.removeLayer(m); busMarks.delete(id); }
   }
-  function setBuses(on) {
-    busOn = on;
-    try { localStorage.setItem('traintracker.buses', on ? '1' : '0'); } catch { /* fine */ }
-    if (on) { busLayer.addTo(map); loadBuses(); }
-    else { clearTimeout(busTimer); busLayer.remove(); busLayer.clearLayers(); busMarks.clear(); busNote('zoom in to see them'); }
-  }
-  if ($('buses-on')) {
-    $('buses-on').checked = busOn;
-    $('buses-on').addEventListener('change', e => setBuses(e.target.checked));
-  }
-  // New area or zoom: fetch now. No gliding while the map itself moves.
+  // Ticking or unticking several routes at once: one fetch.
+  let busSoon = null;
+  busKick = () => { clearTimeout(busSoon); busSoon = setTimeout(loadBuses, 150); };
+  try { localStorage.removeItem('traintracker.buses'); } catch { /* fine */ }
+  // No gliding while the map itself moves; close up, badges with the number.
   map.on('zoomstart movestart', () => map.getContainer().classList.add('bus-still'));
   map.on('zoomend moveend', () => {
     setTimeout(() => map.getContainer().classList.remove('bus-still'), 50);
-    if (!busOn) return;
     const z = map.getZoom();
     for (const m of busMarks.values()) if ((z >= 14) !== m._close) { m._close = z >= 14; m.setIcon(busIcon({ line: m._line, pct: m._pct }, z)); }
-    clearTimeout(busTimer);
-    busTimer = setTimeout(loadBuses, 300);
   });
-  if (busOn) setBuses(true);
+  loadBuses();
 
   // ---------- the console header: clock and network figures ----------
   const clockFmt = new Intl.DateTimeFormat('en-GB', {
