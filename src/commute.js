@@ -47,6 +47,14 @@ const via = j => {
   if (t.length <= 1) return 'direct';
   return `via ${t.slice(0, -1).map(l => l.to).join(' and ')}`;
 };
+// Warnings on a journey's legs that should make someone think again:
+// closures and strikes, severe delays, incidents, and works that take
+// trains off. Minor delays and "amended" timetables are mentioned only.
+const SERIOUS_TFL = new Set([1, 2, 3, 4, 5, 6, 11, 16]);   // closed, suspended, part suspended, planned/part closure, severe delays, part closed, not running
+const seriousAlert = a => (a.kind === 'tfl' ? SERIOUS_TFL.has(a.severity) || a.strike
+  : !a.planned || /bus(?:es)? replace|no (?:trains|service)|closed|do not travel|disrupt/i.test(`${a.title} ${a.text}`));
+const alertsOf = j => j.legs.flatMap(l => (l.alerts || []).map(a => ({ ...a, leg: `${l.from} to ${l.to}` })));
+const avoidLines = alerts => new Set(alerts.filter(a => a.kind === 'tfl' && seriousAlert(a)).map(a => a.line));
 const BUSY_NAME = pct => (pct <= 29 ? 'plenty of seats' : pct <= 59 ? 'some seats free' : pct <= 84 ? 'busy' : 'very busy');
 // As the end of a sentence: "it usually has plenty of seats", "it is busy".
 const busyPhrase = b => {
@@ -60,7 +68,8 @@ const minsDiff = (a, b) => {
 };
 
 class CommuteWatch {
-  constructor({ file, planner, siteUrl = '', reasons = null, log = console }) {
+  constructor({ file, planner, disruptions = null, siteUrl = '', reasons = null, log = console }) {
+    this.disruptions = disruptions;
     this.file = file;
     this.planner = planner;
     this.siteUrl = siteUrl;
@@ -176,7 +185,18 @@ class CommuteWatch {
 
     const issues = [];
     if (!usual) {
-      if (trip.sig) issues.push({ kind: 'missing', text: `Your usual ${trip.time} journey isn't in the timetable for this day` });
+      if (trip.sig) {
+        // Say why, if TfL has a closure or strike on one of its lines that day.
+        let why = null;
+        if (this.disruptions) {
+          const lines = new Set(trip.sig.split('|').map(x => x.split(':')[0]));
+          const st = await this.disruptions.tflDay(date, [...lines]).catch(() => []);
+          const hit = (st || []).find(x => lines.has(x.line) && SERIOUS_TFL.has(x.severity)
+            && (!x.periods.length || x.periods.some(([p0, p1]) => wantAt >= p0 - 30 * 60e3 && wantAt <= p1)));
+          if (hit) why = `${hit.name}: ${hit.what}${hit.reason ? `. ${hit.reason.replace(/^[A-Z &]+:\s*/, '').slice(0, 200)}` : ''}`;
+        }
+        issues.push({ kind: 'missing', serious: true, text: `Your usual ${trip.time} journey isn't running this day${why ? ` (${why})` : ''}` });
+      }
     } else {
       if (cancelled(usual)) {
         const l = trainLegs(usual).find(x => x.live && x.live.cancelled);
@@ -198,7 +218,18 @@ class CommuteWatch {
           }
         }
       }
-      if (trainLegs(usual).some(l => l.disrupted)) issues.push({ kind: 'disrupted', text: 'TfL reports disruption on part of the route' });
+      // Line closures, strikes, incidents and engineering works on its legs.
+      const seen = new Set();
+      for (const a of alertsOf(usual)) {
+        if (seen.has(a.title)) continue;
+        seen.add(a.title);
+        issues.push({ kind: a.kind === 'tfl' ? 'line' : a.planned ? 'works' : 'incident', serious: seriousAlert(a),
+          planned: !!a.planned, line: a.line || null, title: a.title, detail: a.text, link: a.link || null,
+          text: a.kind === 'tfl' ? a.title : `${a.planned ? 'Engineering works' : 'Disruption'}: ${a.title}` });
+      }
+      if (!issues.some(i => i.kind === 'line') && trainLegs(usual).some(l => l.disrupted)) {
+        issues.push({ kind: 'disrupted', serious: false, text: 'TfL reports disruption on part of the route' });
+      }
       if (c.busy && usual.worst && usual.worst.pct >= VERY_BUSY) {
         issues.push({ kind: 'busy', live: usual.worst.src === 'live', pct: usual.worst.pct,
           text: `${usual.worst.src === 'live' ? 'It is' : 'It is usually'} very busy (${usual.worst.pct}% of seats)` });
@@ -207,15 +238,19 @@ class CommuteWatch {
 
     // Something better to take instead: one that can still be caught, is not
     // cancelled or badly late, and gets in close to when the usual one would.
-    const serious = issues.some(i => ['cancelled', 'late', 'connection', 'missing', 'disrupted'].includes(i.kind));
+    const serious = issues.some(i => ['cancelled', 'late', 'connection', 'missing'].includes(i.kind) || i.serious);
+    // Alternatives keep clear of a line that is closed, on strike or badly delayed.
+    const avoid = usual ? avoidLines(alertsOf(usual)) : new Set();
+    const clear = j => !alertsOf(j).some(seriousAlert) && !trainLegs(j).some(l => avoid.has(l.line));
     const target = usual ? usual.end : wantAt + 60 * 60e3;
     const usualArr = usual && !cancelled(usual) ? arrival(usual) : Infinity;
     const usualBusy = usual && usual.worst ? usual.worst.pct : null;
     const cands = all.filter(j => j !== usual && j.start >= now + 3 * 60e3 && !cancelled(j) && lateBy(j) < LATE_MIN
-      && arrival(j) <= target + (serious ? 30 : 15) * 60e3);
+      && clear(j) && arrival(j) <= target + (serious ? 45 : 15) * 60e3);
     let alt = null;
     if (serious) {
-      alt = cands.filter(j => arrival(j) < usualArr - 2 * 60e3 || usualArr === Infinity)
+      const lineTrouble = issues.some(i => i.serious && ['line', 'works', 'incident'].includes(i.kind));
+      alt = cands.filter(j => lineTrouble || arrival(j) < usualArr - 2 * 60e3 || usualArr === Infinity)
         .sort((x, y) => arrival(x) - arrival(y) || (x.worst ? x.worst.pct : 50) - (y.worst ? y.worst.pct : 50))[0] || null;
     } else if (issues.some(i => i.kind === 'busy') && usualBusy != null) {
       alt = cands.filter(j => j.worst && j.worst.pct <= usualBusy - BUSY_GAIN)
@@ -226,18 +261,30 @@ class CommuteWatch {
       busy: j.worst ? { pct: j.worst.pct, src: j.worst.src, name: BUSY_NAME(j.worst.pct) } : null,
       late: lateBy(j), cancelled: cancelled(j),
       first: trainLegs(j)[0] ? { dep: trainLegs(j)[0].dep, from: trainLegs(j)[0].from, plat: trainLegs(j)[0].live && trainLegs(j)[0].live.plat } : null,
+      legs: trainLegs(j).map(l => ({ mode: l.mode, line: l.line, lineName: l.lineName, from: l.from, to: l.to, stops: l.stops, dep: l.dep, arr: l.arr })),
     });
     return { dir, date, time: trip.time, from, to, checked: now, usual: sum(usual), issues, alternative: sum(alt), ok: !issues.length };
   }
 
-  // Every couple of minutes: trips starting within their lead time.
+  // Every couple of minutes: trips starting within their lead time, and in
+  // the evening, tomorrow's trips, for planned disruption worth knowing about
+  // before bed (closures, strikes, engineering works, journeys not running).
   async tick(now = Date.now()) {
+    const p = parts(now);
+    const evening = +p.hour >= 18 && +p.hour < 21;
     for (const c of this.list.values()) {
       if (!c.trips) continue;
       for (const dir of ['out', 'back']) {
         const run = this.nextRun(c, dir, now);
         if (!run) continue;
         const at = londonEpoch(run.date, run.time);
+        if (evening && c.alerts !== false && run.date === ymd(now + 86400e3) && !this.sent[`${c.id}|${run.date}|${dir}|ahead`]) {
+          try {
+            const r = await this.evaluate(c, dir, run.date, now);
+            if (!r.error) await this.aheadAlert(c, r, now);
+          } catch (e) { this.log.warn(`[commute] ahead: ${e.message}`); }
+          continue;
+        }
         if (now < at - c.lead * 60e3 || now > at + 5 * 60e3) continue;
         let r;
         try { r = await this.evaluate(c, dir, run.date, now); } catch (e) { this.log.warn(`[commute] ${e.message}`); continue; }
@@ -278,6 +325,10 @@ class CommuteWatch {
         await send(`Connection at risk: your ${usualName}`, `${i.text}.\n${altText || 'Check the app for the next one.'}`, 'warning', 'high');
       } else if (i.kind === 'missing' && once('missing')) {
         await send(`Not running: your ${usualName}`, `${i.text}, perhaps because of engineering works.\n${altText || 'Check the app for the alternatives.'}`, 'construction', 'default');
+      } else if (['line', 'works', 'incident'].includes(i.kind) && (i.serious || i.kind === 'line') && once(`${i.kind}|${i.title}`)) {
+        const head = i.kind === 'line' ? `${i.title.split(':')[0]} problem` : i.kind === 'works' ? 'Engineering works' : 'Disruption';
+        await send(`${head}: your ${usualName}`, `${i.title}.${i.detail ? `\n${i.detail.slice(0, 300)}` : ''}\n${altText || 'The planner has nothing that avoids it: allow extra time.'}`,
+          'warning', i.serious ? 'high' : 'default');
       } else if (i.kind === 'disrupted' && once('disrupted')) {
         await send(`Disruption on your route: ${usualName}`, `${i.text}.\n${altText || 'Your usual journey is still the planner\'s pick.'}`, 'warning', 'default');
       } else if (i.kind === 'busy' && alt && once(`busy${i.live ? 'live' : ''}`)) {
@@ -290,6 +341,51 @@ class CommuteWatch {
       await send(`All good: your ${usualName}`, `${u && u.busy ? `It ${busyPhrase(u.busy)}. `.replace(/^It (?:is )?usually /, 'Usually ') : ''}${
         u && u.first && u.first.plat ? `Platform ${u.first.plat}. ` : ''}Gets in at ${hm(u ? u.arrive : 0)}.`, 'white_check_mark', 'low');
     }
+  }
+
+  // The evening before: one message if tomorrow's trip has planned trouble.
+  async aheadAlert(c, r, now) {
+    const k = `${c.id}|${r.date}|${r.dir}|ahead`;
+    this.sent[k] = now;
+    this.save();
+    const worth = r.issues.filter(i => i.kind === 'missing' || ((i.kind === 'line' || i.kind === 'works' || i.kind === 'incident') && (i.serious || i.planned)));
+    if (!worth.length) return;
+    const name = `${r.usual ? hm(r.usual.start) : r.time} ${r.from} to ${r.to}`;
+    const alt = r.alternative;
+    const body = `${worth.map(i => `- ${i.text}`).join('\n')}\n${alt ? `Tomorrow, try the ${hm(alt.start)} ${alt.via} instead: it gets in at ${hm(alt.arrive)}.`
+      : 'Check the planner tomorrow and allow extra time.'}`;
+    const link = this.siteUrl ? `${this.siteUrl.replace(/\/$/, '')}/?plan=${encodeURIComponent(`${r.from}|${r.to}|${r.date}|${r.time}`)}` : null;
+    await this.notify(c.topic, `Tomorrow: your ${name}`, body, 'calendar', 'default', link);
+  }
+
+  // The week ahead for a trip: planned closures, strikes and engineering
+  // works that would hit the usual journey's lines on the days it runs.
+  async weekAhead(c, dir, legs, now = Date.now()) {
+    if (!this.disruptions || !legs || !legs.length) return [];
+    const out = [], seen = new Set();
+    const days = [];
+    for (let i = 1; i <= 7; i++) {
+      const t = now + i * 86400e3;
+      if (c.days.includes(DOW[parts(t).weekday])) days.push(ymd(t));
+    }
+    const base = legs[0].dep;
+    const shifted = days.map(d => {
+      const off = londonEpoch(d, hm(base)) - base;
+      return { day: d, legs: legs.map(l => ({ ...l, dep: l.dep + off, arr: l.arr + off })) };
+    });
+    await this.disruptions.prepare(shifted);
+    for (const s1 of shifted) {
+      for (const l of s1.legs) {
+        for (const a of this.disruptions.forLeg(l)) {
+          if (!a.planned && a.kind !== 'tfl') continue;
+          const key = a.title;
+          if (seen.has(key)) { const o = out.find(x => x.title === key); if (o && !o.days.includes(s1.day)) o.days.push(s1.day); continue; }
+          seen.add(key);
+          out.push({ days: [s1.day], title: a.title, text: a.text, link: a.link || null, serious: seriousAlert(a), leg: `${l.from} to ${l.to}` });
+        }
+      }
+    }
+    return out.slice(0, 8);
   }
 
   async notify(topic, title, body, tags = 'train', priority = 'default', click = null) {
@@ -316,7 +412,11 @@ class CommuteWatch {
     for (const dir of ['out', 'back']) {
       const run = this.nextRun(c, dir, now);
       if (!run) continue;
-      try { out[dir] = await this.evaluate(c, dir, run.date, now); } catch (e) { out[dir] = { error: e.message }; }
+      try {
+        out[dir] = await this.evaluate(c, dir, run.date, now);
+        const u = out[dir].usual;
+        out[dir].ahead = u ? await this.weekAhead(c, dir, u.legs, londonEpoch(run.date, '12:00')) : [];
+      } catch (e) { out[dir] = { error: e.message }; }
     }
     return out;
   }

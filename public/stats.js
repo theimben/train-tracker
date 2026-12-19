@@ -838,19 +838,31 @@
         }
         const tflEnd = !isRail(from) ? from : to;
         help.hidden = false;
-        help.innerHTML = `<p><b>${esc(tflEnd)}</b> isn't a National Rail station. My routes records National Rail trains against
-            their timetable; the Underground has no timetable to measure delays against, so it can't be recorded here.</p>
-          ${legs.length ? `<p>You can record the National Rail part${legs.length > 1 ? 's' : ''} of the journey:</p>
-            <div class="st-tflbtns">${legs.map((l, i) => `<button type="button" class="st-go" data-leg="${i}">Track ${esc(l.from)} → ${esc(l.to)}</button>`).join('')}</div>` : ''}
-          <p>To see how busy the whole journey is likely to be, or get alerts when it's disrupted:</p>
-          <div class="st-tflbtns"><button type="button" class="st-mini" data-plan>Plan ${esc(from)} → ${esc(to)}</button></div>`;
+        help.innerHTML = `<p><b>Track the whole journey</b>, National Rail and TfL together: each day it's checked before you
+            leave for cancellations, delays, line closures, strikes and engineering works, with a better route if there is one,
+            and a heads-up the evening before planned disruption.</p>
+          <div class="st-tflbtns st-whole"><label>Usually leaving at <input type="time" value="08:00" data-time></label>
+            <button type="button" class="st-go" data-whole>Track ${esc(from)} → ${esc(to)}</button>
+            <button type="button" class="st-mini" data-plan>Plan it now</button></div>
+          ${legs.length ? `<p class="st-fine">The punctuality record below is for National Rail trains only (the Underground has no timetable to
+            measure against). You can also record the National Rail part${legs.length > 1 ? 's' : ''}:</p>
+            <div class="st-tflbtns">${legs.map((l, i) => `<button type="button" class="st-mini" data-leg="${i}">Record ${esc(l.from)} → ${esc(l.to)}</button>`).join('')}</div>` : ''}`;
+        help.querySelector('[data-whole]').onclick = async e => {
+          const b = e.currentTarget;
+          if (!window.trainPlanner) return;
+          b.disabled = true; b.textContent = 'Adding…';
+          await window.trainPlanner.add(from, to, help.querySelector('[data-time]').value || '08:00');
+          help.hidden = true;
+          form.reset();
+          render();
+        };
         for (const b of help.querySelectorAll('[data-leg]')) {
           b.onclick = async () => {
             const l = legs[+b.dataset.leg];
             const r = await fetch('/api/stats/routes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(l) });
             const out = await r.json().catch(() => ({}));
             if (!r.ok) { b.textContent = out.error || 'Could not add that route'; b.disabled = true; return; }
-            b.textContent = `Tracking ${l.from} → ${l.to}`; b.disabled = true;
+            b.textContent = `Recording ${l.from} → ${l.to}`; b.disabled = true;
             load();
           };
         }
@@ -872,6 +884,32 @@
         await load();
       } catch { msg.textContent = 'Could not reach the server.'; }
     };
+
+    // Whole journeys (National Rail and TfL), watched by the journey planner.
+    const TP = window.trainPlanner;
+    if (TP && TP.list().length) {
+      const wj = document.createElement('section');
+      wj.className = 'st-card st-whole-list';
+      const draw = () => {
+        wj.innerHTML = `<header><div><h3>Whole journeys</h3><p>Checked before you leave for delays, cancellations, line closures, strikes and
+            engineering works. Alerts go to each journey's ntfy topic (set it up in the planner).</p></div></header>
+          ${TP.list().map(c => `<div class="st-wj">
+            <div class="st-wj-head"><b>${esc(c.from)} → ${esc(c.to)}</b>
+              <span>${c.trips && c.trips.out ? esc(c.trips.out.label || c.trips.out.time) : ''}${c.trips && c.trips.back ? `, back ${esc(c.trips.back.label || c.trips.back.time)}` : ''}, ${esc(TP.daysWords(c.days))}</span>
+              <span class="st-wj-btns"><button type="button" class="st-mini" data-open="${esc(c.id)}">Open in planner</button>
+              <button type="button" class="st-mini" data-del="${esc(c.id)}">Stop tracking</button></span></div>
+            <div class="st-wj-status">${TP.statusHtml(c)}</div>
+          </div>`).join('')}`;
+        for (const b of wj.querySelectorAll('[data-open]')) b.onclick = () => { close(); TP.openTrip(b.dataset.open, 'out'); };
+        for (const b of wj.querySelectorAll('[data-del]')) b.onclick = async () => { await TP.remove(b.dataset.del); render(); };
+        for (const b of wj.querySelectorAll('[data-alt]')) {
+          b.onclick = () => { const [id, dir] = b.dataset.alt.split('|'); close(); TP.showAlt(id, dir); };
+        }
+      };
+      draw();
+      el.appendChild(wj);
+      TP.refresh().then(() => { if (wj.isConnected) draw(); });
+    }
 
     // Phone alerts, through the free ntfy app.
     const al = document.createElement('section');

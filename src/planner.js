@@ -55,7 +55,8 @@ const cleanName = s => String(s || '')
 const TFL_LINE_MODES = new Set(['tube', 'dlr', 'overground', 'elizabeth-line']);
 
 class Planner {
-  constructor({ stats, getDarwin, typical, numbatLinks, tflStations = () => [], log = console }) {
+  constructor({ stats, getDarwin, typical, numbatLinks, tflStations = () => [], disruptions = null, log = console }) {
+    this.disruptions = disruptions;
     this.stats = stats;
     this.tflStations = tflStations;   // [[name, lat, lon]] for TfL's own stations
     this.getDarwin = getDarwin;
@@ -145,7 +146,13 @@ class Planner {
     let body;
     if (hit && Date.now() - hit.at < 90e3) body = hit.value;
     else {
-      let r = await getJson(url);
+      let r;
+      try { r = await getJson(url); } catch (e) {
+        // TfL answers "not found" when nothing runs at all (Christmas Day).
+        if (e.status === 404) return { from: A, to: B, date: `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6)}`, time: `${t.slice(0, 2)}:${t.slice(2)}`, arrive: !!arrive, journeys: [],
+          note: 'TfL found no journeys at that time: services may not be running (on Christmas Day, for example, nothing runs).' };
+        throw e;
+      }
       // An interchange (Clapham Junction, Canary Wharf) comes back as a
       // list of the stops there: take TfL's own best match for each end.
       if (r.status === 300) {
@@ -164,6 +171,16 @@ class Planner {
       if (this.cache.size > 300) this.cache.delete(this.cache.keys().next().value);
     }
     const journeys = (body.journeys || []).slice(0, 6).map(j => this.journey(j));
+    // Line closures, strikes, engineering works and incidents on each leg.
+    if (this.disruptions) {
+      try {
+        await this.disruptions.prepare(journeys);
+        for (const j of journeys) {
+          for (const l of j.legs) l.alerts = this.disruptions.forLeg(l);
+          j.alerts = j.legs.reduce((n, l) => n + ((l.alerts && l.alerts.length) || 0), 0);
+        }
+      } catch (e) { this.log.warn(`[planner] disruption: ${e.message}`); }
+    }
     // The quietest choice, among journeys where every train leg has a figure.
     const rated = journeys.filter(j => j.rated);
     if (rated.length > 1) {

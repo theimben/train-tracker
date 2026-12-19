@@ -205,6 +205,16 @@
   }
   const legName = l => (l.mode === 'national-rail' ? l.lineName : l.mode === 'walking' ? 'Walk' : l.lineName.replace(/\s+line$/i, '') + (['tube'].includes(l.mode) ? ' line' : ''));
 
+  // Closures, strikes, incidents and engineering works on a leg.
+  const SERIOUS = new Set([1, 2, 3, 4, 5, 6, 11, 16, 99]);
+  const seriousA = a => (a.kind === 'tfl' ? SERIOUS.has(a.severity) || a.strike : !a.planned || /bus(?:es)? replace|no (?:trains|service)|closed/i.test(`${a.title} ${a.text}`));
+  function alertsHtml(l) {
+    const as = l.alerts || [];
+    if (!as.length) return l.disrupted ? '<p class="pl-dis">Disruption reported on this route.</p>' : '';
+    return as.map(a => `<details class="pl-alert${seriousA(a) ? ' bad' : ''}"><summary><b>${esc(a.kind === 'nr' ? (a.planned ? 'Engineering works' : 'Disruption') : a.strike ? 'Strike' : 'Line status')}</b>
+      ${esc(a.title)}</summary>${a.text ? `<p>${esc(a.text.slice(0, 500))}</p>` : ''}${a.link ? `<p><a href="${esc(a.link)}" target="_blank" rel="noopener">Details from National Rail</a></p>` : ''}</details>`).join('');
+  }
+
   // ---- drawing the panel ----
   function render() {
     const r = st.result;
@@ -270,15 +280,27 @@
       const day = dayName(new Date(`${r.date}T12:00:00Z`).getTime(), Date.now());
       const u = r.usual;
       const head = `${esc(day)} ${esc(u ? hm(u.start) : r.time)} to ${esc(r.to)}`;
-      if (r.ok && u) {
-        return `<p class="pl-st ok"><b>${head}</b>${u.late ? `${u.late} min late` : 'On time so far'}${u.busy ? `, ${u.busy.src === 'live' ? '' : 'usually '}${esc(u.busy.name)}` : ''}.</p>`;
-      }
-      const issue = r.issues[0];
+
       const a = r.alternative;
-      return `<div class="pl-st warn"><b>${head}</b>${esc(issue ? issue.text : 'Check the planner')}.${a
+      const ahead = aheadHtml(r);
+      if (r.ok && !u) return `<p class="pl-st muted"><b>${head}</b>Not found in the planner yet.</p>${ahead}`;
+      const shown = r.issues.filter(i => i.serious || ['cancelled', 'late', 'connection', 'missing', 'busy'].includes(i.kind));
+      const notes = r.issues.filter(i => !shown.includes(i));
+      if (!shown.length) {
+        return `<p class="pl-st ok"><b>${head}</b>${u && u.late ? `${u.late} min late` : 'On time so far'}${u && u.busy ? `, ${u.busy.src === 'live' ? '' : 'usually '}${esc(u.busy.name)}` : ''}.${
+          notes.length ? `<span class="pl-note">${notes.map(i => esc(i.text)).join('. ')}.</span>` : ''}</p>${ahead}`;
+      }
+      return `<div class="pl-st warn"><b>${head}</b>${shown.map(i => esc(i.text)).join('. ')}.${a
         ? ` Better: the ${esc(hm(a.start))} ${esc(a.via)}, in at ${esc(hm(a.arrive))}${a.busy ? `, ${a.busy.src === 'live' ? '' : 'usually '}${esc(a.busy.name)}` : ''}.
-          <button type="button" class="d-toggle" data-alt="${esc(c.id)}|${d}">Show me</button>` : ''}</div>`;
+          <button type="button" class="d-toggle" data-alt="${esc(c.id)}|${d}">Show me</button>` : ''}</div>${ahead}`;
     }).join('') || '<p class="pl-st muted">No trips on the days you travel this week.</p>';
+  }
+  // Planned trouble in the week after the next trip.
+  function aheadHtml(r) {
+    if (!r.ahead || !r.ahead.length) return '';
+    const dd = d => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+    return `<div class="pl-ahead"><b>Coming up, ${esc(r.from)} to ${esc(r.to)}</b>${r.ahead.map(a => `<p class="${a.serious ? 'bad' : ''}">${esc(a.days.map(dd).join(', '))}: ${esc(a.title)}${
+      a.link ? ` <a href="${esc(a.link)}" target="_blank" rel="noopener">Details</a>` : ''}</p>`).join('')}</div>`;
   }
   function settingsHtml(c, i) {
     return `<div class="pl-settings" data-i="${i}">
@@ -348,7 +370,8 @@
       <button type="button" class="pl-jhead" data-open="${i}" aria-expanded="${open}">
         <span class="pl-times"><b>${hm(j.start)}</b><span aria-hidden="true">→</span><b>${hm(j.end)}</b></span>
         <span class="pl-meta">${j.duration} min · ${j.changes ? `${j.changes} change${j.changes > 1 ? 's' : ''}` : 'direct'}${
-          live ? ` · <em>${live.live.cancelled ? 'cancelled' : `${live.live.late} min late`}</em>` : ''}</span>
+          live ? ` · <em>${live.live.cancelled ? 'cancelled' : `${live.live.late} min late`}</em>` : ''}${
+          j.legs.some(l => (l.alerts || []).some(seriousA)) ? ' · <em>disruption</em>' : j.alerts ? ' · <span class="pl-info">works or notices</span>' : ''}</span>
         <span class="pl-strip">${strip}</span>
         <span class="pl-sum">${worst ? `${
           j.rated ? esc(worst.name) : `Up to ${esc(worst.name.toLowerCase())}`}` : '<span class="none">No figures</span>'}${j.quietest ? '<span class="pl-q">Quietest</span>' : ''}${usual ? '<span class="pl-q usual">Your usual</span>' : ''}</span>
@@ -373,7 +396,7 @@
           <p class="pl-ft">${esc(l.from)} → ${esc(l.to)}<span>${l.mins} min${l.stops.length > 1 ? `, ${l.stops.length - 1} stop${l.stops.length > 2 ? 's' : ''} between` : ''}</span></p>
           ${liveLine(l)}
           ${busyLine(l)}
-          ${l.disrupted ? '<p class="pl-dis">Disruption reported on this route.</p>' : ''}
+          ${alertsHtml(l)}
         </div>
       </div>
       ${next && wait != null ? `<p class="pl-change">Change at ${esc(l.to)}${wait > 0 ? `, ${wait} min` : ''}</p>` : ''}`;
@@ -469,19 +492,19 @@
 
   // "Show me" on a better journey: plan that trip and open the alternative.
   function wireStatus() {
-    for (const b of panel.querySelectorAll('[data-alt]')) {
-      b.onclick = async () => {
-        const [id, dir] = b.dataset.alt.split('|');
-        const s1 = statuses.get(id);
-        const r = s1 && s1[dir];
-        if (!r) return;
-        st.from = r.from; st.to = r.to; st.when = 'depart'; st.date = r.date;
-        st.time = hm(r.alternative.start - 15 * 60e3);
-        await search();
-        const i = st.result ? st.result.journeys.findIndex(j => j.start === r.alternative.start && signature(j) === r.alternative.sig) : -1;
-        if (i >= 0) { st.open = i; render(); drawChosen(); }
-      };
-    }
+    for (const b of panel.querySelectorAll('[data-alt]')) b.onclick = () => altClick(b);
+  }
+  // "Show me" on a better journey: plan that trip and open the alternative.
+  async function altClick(b) {
+    const [id, dir] = b.dataset.alt.split('|');
+    const s1 = statuses.get(id);
+    const r = s1 && s1[dir];
+    if (!r || !r.alternative) return;
+    st.from = r.from; st.to = r.to; st.when = 'depart'; st.date = r.date;
+    st.time = hm(r.alternative.start - 15 * 60e3);
+    await search();
+    const i = st.result ? st.result.journeys.findIndex(j => j.start === r.alternative.start && signature(j) === r.alternative.sig) : -1;
+    if (i >= 0) { st.open = i; render(); drawChosen(); }
   }
 
   // A link from an alert: ?plan=from|to|date|time opens that trip.
@@ -500,6 +523,46 @@
   // For other pages: open the planner on a trip.
   window.trainPlanner = {
     plan(from, to) { st.from = from; st.to = to; st.when = 'now'; open(); search(); },
+    // For My routes: saved journeys, their status, adding and removing.
+    list: () => commutes.slice(),
+    statusHtml: c => statusHtml(c),
+    daysWords,
+    async refresh() {
+      await Promise.all(commutes.map(async c => {
+        if (!c.id) return;
+        try { const s1 = await fetch(`/api/commute/status?id=${encodeURIComponent(c.id)}`).then(r => r.json()); if (!s1.error) statuses.set(c.id, s1); } catch { /* later */ }
+      }));
+    },
+    async add(from, to, time) {
+      const i = commutes.findIndex(c => c.from === from && c.to === to);
+      if (i >= 0) return saveCommute(i, { trips: { out: { time } } });
+      return saveCommute(null, { from, to, days: [1, 2, 3, 4, 5], trips: { out: { time } } });
+    },
+    async remove(id) {
+      const i = commutes.findIndex(c => c.id === id);
+      if (i < 0) return;
+      await fetch(`/api/commute?id=${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => {});
+      statuses.delete(id);
+      commutes.splice(i, 1);
+      keep();
+      if (!panel.hidden) render();
+    },
+    openTrip(id, dir) {
+      const c = commutes.find(x => x.id === id);
+      if (!c) return;
+      const out = dir !== 'back';
+      const trip = c.trips && c.trips[out ? 'out' : 'back'];
+      st.from = out ? c.from : c.to; st.to = out ? c.to : c.from; st.when = 'depart';
+      st.time = trip ? trip.time : out ? '08:00' : '17:30';
+      st.date = nextWorkday(st.time);
+      open(); search();
+    },
+    showAlt(id, dir) {
+      const b = document.createElement('button');
+      b.dataset.alt = `${id}|${dir}`;
+      open();
+      altClick(b);
+    },
   };
 
   // ---- the chosen journey on the map ----
