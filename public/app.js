@@ -773,8 +773,45 @@
 
   // Pushed behind every train, both for drawing and for hit testing.
   function showLine(o) {
+    if (o.lazy && !o.loaded) { loadLazyLine(o); return; }
     for (const p of o.polys) { lineLayer.addLayer(p); p.bringToBack(); }
     for (const h of o.hits) { lineLayer.addLayer(h); h.bringToBack(); }
+    for (const x of o.extra || []) lineLayer.addLayer(x);
+  }
+
+  // A bus route's shape and stops, fetched the first time it is shown.
+  async function loadLazyLine(o) {
+    if (o.loading) return o.loading;
+    o.loading = (async () => {
+      const d = o.def;
+      let r = null;
+      try { r = await fetch(`/api/busroute?id=${encodeURIComponent(d.bus)}`).then(x => (x.ok ? x.json() : null)); } catch { /* below */ }
+      o.loading = null;
+      if (!r || !r.paths) return;
+      d.between = r.ends && r.ends.length ? r.ends.slice(0, 2).join(' – ') : '';
+      d.route = r;
+      for (const pts of r.paths) {
+        if (!pts || pts.length < 2) continue;
+        const poly = L.polyline(pts, { color: d.colour, weight: 3, opacity: 0.8, interactive: false });
+        const hit = L.polyline(pts, { color: d.colour, weight: 14, opacity: 0, interactive: true });
+        hit.bindTooltip(`${esc(d.name)}${d.between ? `<br><span class="tip-sub">${esc(d.between)}</span>` : ''}`,
+          { sticky: true, className: 'line-tip', direction: 'top', offset: [0, -4] });
+        hit.on('mouseover', () => { if (selectedLine !== d.id) styleLine(d.id, false); });
+        hit.on('mouseout', () => { if (selectedLine !== d.id) styleLine(d.id, selectedLine ? 'dim' : null); });
+        hit.on('click', () => { layerClickAt = performance.now(); selectLine(d.id); });
+        o.polys.push(poly); o.hits.push(hit);
+      }
+      // Its stops, as small rings.
+      for (const [name, la, lo] of r.stops || []) {
+        const m = L.circleMarker([la, lo], { radius: 2.5, weight: 1.5, color: d.colour, fillColor: STATION_FILL, fillOpacity: 1, interactive: true });
+        m.bindTooltip(esc(name), { direction: 'top', className: 'line-tip' });
+        o.extra.push(m);
+      }
+      o.loaded = true;
+      if (shownLines.has(d.id) || selectedLine === d.id) showLine(o);
+      if (selectedLine) styleLine(d.id, selectedLine === d.id ? true : 'dim');
+    })();
+    return o.loading;
   }
 
   // weight/opacity for a line: selected, hovered (false) or plain (null).
@@ -796,6 +833,7 @@
     else {
       for (const p of o.polys) lineLayer.removeLayer(p);
       for (const h of o.hits) lineLayer.removeLayer(h);
+      for (const x of o.extra || []) lineLayer.removeLayer(x);
       shownLines.delete(id);
       if (selectedLine === id) selectLine(null);
     }
@@ -1168,6 +1206,7 @@
   const LO = new Set(['LO', '30']), XR = new Set(['XR', '33']), NONE = new Set();
   const TFL_RAIL_OP = { 'tfl-elizabeth': XR, 'tfl-dlr': NONE, 'tfl-tram': NONE };
   const opForLine = o => {
+    if (o.def.lazy || o.def.network === 'Buses') return NONE;   // bus routes claim no trains
     if (o.def.group === 'London Overground') return LO;
     if (o.def.id in TFL_RAIL_OP) return TFL_RAIL_OP[o.def.id];
     return undefined;   // an ordinary National Rail line: any train near it
@@ -1423,6 +1462,11 @@
   }
 
   function selectLine(id) {
+    // A bus route that was only showing because it was open: hide it again.
+    const was = selectedLine && lineObjs.get(selectedLine);
+    if (was && was.def.lazy && selectedLine !== id && !shownLines.has(selectedLine)) {
+      for (const x of [...was.polys, ...was.hits, ...(was.extra || [])]) lineLayer.removeLayer(x);
+    }
     closeStation();
     if (selectedId) select(null);
     selectedLine = id;
@@ -1437,13 +1481,68 @@
     if (lineInfoFor !== id) { lineInfoData = null; lineInfoFor = null; }
     if (!id) { trainPanel.hidden = true; return; }
     trainPanel.hidden = false;
+    const lo = lineObjs.get(id);
+    if (lo && lo.def.lazy) { openBusRoute(lo); return; }
     renderLine();
     fetchLineInfo(id);
   }
 
+  // ---- a bus route's panel: where it runs, its buses now, its stops ----
+  async function openBusRoute(o) {
+    const d = o.def;
+    if (!o.loaded) {
+      trainPanel.innerHTML = `<div class="d-head"><span class="d-line-name" style="--c:${esc(d.colour)}">${esc(d.name)}</span>
+        <button class="d-close" title="Close" aria-label="Close">&times;</button></div><p class="d-sub">Loading the route…</p>`;
+      trainPanel.querySelector('.d-close').onclick = () => selectLine(null);
+      await loadLazyLine(o);
+      if (selectedLine !== d.id) return;
+      if (!o.loaded) { trainPanel.querySelector('.d-sub').textContent = 'Could not load this route from TfL. Try again in a moment.'; return; }
+    }
+    // Shown while it is open, even if not ticked.
+    showLine(o);
+    for (const lid of lineObjs.keys()) styleLine(lid, lid === d.id ? true : 'dim');
+    const b = L.latLngBounds(o.polys.flatMap(p => p.getLatLngs()));
+    if (b.isValid()) map.fitBounds(b, { padding: [30, 30], maxZoom: 15 });
+    renderBusRoute(o);
+  }
+  async function renderBusRoute(o) {
+    clearTimeout(lineTimer);
+    const d = o.def, r = d.route;
+    if (selectedLine !== d.id || !r) return;
+    let live = null;
+    try { live = (await fetch(`/api/busroute?id=${encodeURIComponent(d.bus)}&live=1`).then(x => x.json())).live; } catch { /* none */ }
+    if (selectedLine !== d.id) return;
+    const ago = t => { const s1 = Math.max(0, Math.round((Date.now() - t) / 1000)); return s1 < 90 ? `${s1} s ago` : `${Math.round(s1 / 60)} min ago`; };
+    const bl = live && live.buses ? live.buses.slice().sort((a, b) => String(a.dest).localeCompare(String(b.dest))) : [];
+    trainPanel.innerHTML = `
+      <div class="d-head"><span class="d-line-name" style="--c:${esc(d.colour)}">${esc(d.name)}</span>
+        <button class="d-close" title="Close" aria-label="Close">&times;</button></div>
+      <div class="d-toc">${esc(r.ends.slice(0, 2).join(' – '))}</div>
+      <div class="stats">
+        <div><b>${live && live.enabled ? bl.length : '–'}</b><span>buses reporting now</span></div>
+        <div><b>${r.stops.length}</b><span>stops, both ways</span></div>
+      </div>
+      <h3>On the route now</h3>
+      ${!live || !live.enabled ? '<p class="d-note">Live buses need the Bus Open Data key on the server.</p>'
+        : bl.length ? `<ul class="online">${bl.map(x => `<li data-lat="${x.lat}" data-lon="${x.lon}">
+            <span class="dot" style="--c:${esc(d.colour)}"></span><span class="hc">${esc(x.line)}</span>
+            <span class="op">to ${esc(x.dest || '?')}</span><span class="st">${esc(ago(x.t))}${x.occ ? ` · ${esc({ seatsAvailable: 'seats', standingAvailable: 'standing', full: 'full' }[x.occ] || x.occ)}` : ''}</span></li>`).join('')}</ul>`
+          : `<p class="d-note">${live.at ? 'No buses on this route are reporting their position right now.' : 'Fetching the buses on this route…'}</p>`}
+      <h3>Stops</h3>
+      <details class="bus-stops"><summary>${r.stops.length} stops</summary><ul>${r.stops.map(s1 => `<li data-lat="${s1[1]}" data-lon="${s1[2]}">${esc(s1[0])}</li>`).join('')}</ul></details>
+      <p class="d-foot">Route from TfL; live positions from the Bus Open Data Service.</p>`;
+    trainPanel.querySelector('.d-close').onclick = () => selectLine(null);
+    for (const li of trainPanel.querySelectorAll('[data-lat]')) {
+      li.onclick = () => map.setView([+li.dataset.lat, +li.dataset.lon], Math.max(map.getZoom(), 16));
+    }
+    // The buses themselves, on the map, while the route is open.
+    if (live && live.enabled && !busOn && $('buses-on')) { $('buses-on').checked = true; setBuses(true); }
+    lineTimer = setTimeout(() => renderBusRoute(o), 30000);
+  }
+
   function renderLine() {
     const o = lineObjs.get(selectedLine);
-    if (!o) return;
+    if (!o || o.def.lazy) return;
     const d = o.def;
     const list = trainsOnLine(o);
     // Punctuality only over trains that report it: TfL publishes none for the
@@ -1683,6 +1782,12 @@
     });
 
     for (const d of defs) {
+      // Bus routes come without a shape: it is fetched when first wanted.
+      if (d.lazy) {
+        lineObjs.set(d.id, { def: d, polys: [], hits: [], extra: [], lazy: true });
+        if (shownLines.has(d.id)) showLine(lineObjs.get(d.id));
+        continue;
+      }
       // A line can be several separate stretches - branches, or a tube line
       // drawn as a handful of pieces - so each gets its own polyline.
       const parts = d.paths && d.paths.length ? d.paths : [d.path];

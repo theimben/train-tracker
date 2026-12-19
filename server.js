@@ -63,6 +63,7 @@ const { Planner } = require('./src/planner');
 const { CommuteWatch } = require('./src/commute');
 const { DailyJourneys } = require('./src/journeys');
 const { Buses } = require('./src/buses');
+const { BusRoutes } = require('./src/busroutes');
 const { lineInfo, wikiMisses } = require('./src/line-info');
 
 try { process.loadEnvFile(path.join(__dirname, '.env')); } catch { /* no .env – fine in demo mode */ }
@@ -286,6 +287,8 @@ stats.siteUrl = process.env.SITE_URL || '';
 const { Disruptions } = require('./src/disruption');
 const disruptions = new Disruptions({ incidents, stats, log });
 const buses = new Buses({ log });
+const busRoutes = new BusRoutes({ dir: path.join(__dirname, 'data', 'state', 'busroutes'), log });
+if (!DEMO) busRoutes.list().catch(() => {});
 const planner = new Planner({ stats, getDarwin: () => stores.darwin, typical, numbatLinks, log, disruptions,
   tflStations: () => (stores.tube ? stores.tube.lineDefs().flatMap(d => d.stations || []) : []) });
 const commutes = new CommuteWatch({ file: path.join(__dirname, 'data', 'state', 'commutes.json'), planner, disruptions,
@@ -546,8 +549,17 @@ const server = http.createServer((req, res) => {
     // the tube lines pile up again on every request.
     const out = [...getLines().all()];
     if (stores.tube) out.push(...stores.tube.lineDefs());
-    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=3600' });
-    return res.end(JSON.stringify(out));
+    // London's bus routes, as lines without a shape: the browser fetches a
+    // route's shape when it is ticked or opened.
+    busRoutes.list().catch(() => []).then(routes => {
+      for (const r of routes || []) {
+        out.push({ id: `bus-${r.id}`, name: `Bus ${r.name}`, colour: '#e3342f', network: 'Buses', group: 'London buses',
+          lazy: true, bus: r.id, between: '', places: [], stops: 0, stations: [] });
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=3600' });
+      res.end(JSON.stringify(out));
+    });
+    return;
   }
   // Everything on the map now, over plain HTTP: the same as the websocket's
   // first message, for checking the live site from outside a browser.
@@ -729,6 +741,22 @@ const server = http.createServer((req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(out));
     }).catch(e => { res.writeHead(500); res.end(JSON.stringify({ error: e.message })); });
+    return;
+  }
+  if (p === '/api/busroute') {
+    // One bus route's shape and stops; with live=1, the buses on it now.
+    busRoutes.route(url.searchParams.get('id')).then(r => {
+      if (!r) { res.writeHead(404, { 'Content-Type': 'application/json' }); return res.end('{"error":"No such route"}'); }
+      let live;
+      if (url.searchParams.get('live') === '1') {
+        let w = 180, s2 = 90, e = -180, n = -90;
+        for (const pth of r.paths) for (const [la, lo] of pth) { w = Math.min(w, lo); e = Math.max(e, lo); s2 = Math.min(s2, la); n = Math.max(n, la); }
+        const v = buses.inView(w - 0.01, s2 - 0.01, e + 0.01, n + 0.01);
+        live = { enabled: v.enabled, at: v.at || 0, buses: (v.buses || []).filter(b => String(b.line).toLowerCase() === r.id) };
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json', ...(live ? {} : { 'Cache-Control': 'public, max-age=86400' }) });
+      res.end(JSON.stringify({ ...r, live }));
+    }).catch(e => { res.writeHead(502, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: e.message })); });
     return;
   }
   if (p === '/api/buses') {
