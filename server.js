@@ -504,6 +504,25 @@ const server = http.createServer((req, res) => {
     return res.end(JSON.stringify({ ...hello(), trains: [...lastSent.values()], summary: mergedSummary() }));
   }
   // Raw samples from the extra feeds, to check their format (admin only).
+  if (p === '/api/admin/typical') {
+    // Which trains an operator's loading file has at a timing point, for
+    // checking the journey planner's matches. ?q=CHRTSEY or a station name.
+    const want = process.env.ADMIN_TOKEN || '';
+    const got = String(req.headers['x-admin-token'] || '');
+    if (!(want.length >= 16 && got.length === want.length && crypto.timingSafeEqual(Buffer.from(got), Buffer.from(want)))) {
+      res.writeHead(403, { 'Content-Type': 'application/json' });
+      return res.end('{"error":"Wrong admin token"}');
+    }
+    const q = String(url.searchParams.get('q') || '').toUpperCase();
+    const day = url.searchParams.get('day') || '1';
+    const st = stats.stationTiplocs(url.searchParams.get('q') || '');
+    const tpls = new Set([q, ...(st ? st.tpls : [])]);
+    const out = { tpls: [...tpls], stops: {}, similar: [] };
+    for (const t of tpls) out.stops[t] = (typical.byStop.get(`${day}|${t}`) || []).slice().sort((a, b) => a[0] - b[0]).slice(0, 80);
+    for (const k of typical.byStop.keys()) if (k.startsWith(`${day}|${q.slice(0, 3)}`)) out.similar.push(k);
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify(out));
+  }
   if (p === '/api/admin/sample') {
     const want = process.env.ADMIN_TOKEN || '';
     const got = String(req.headers['x-admin-token'] || '');
