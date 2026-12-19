@@ -239,7 +239,11 @@ class Planner {
       const stopPts = ((l.path && l.path.stopPoints) || []);
       const along = stopPts.slice(0, -1).map(sp => [...this.railTpls(sp)]);
       const f = this.typical.findTrain({ day, tpls: [...fromT], depMin, along, arrMin });
-      if (f) {
+      if (f && f.similar) {
+        const t = `${String(Math.floor(f.similar.m / 60) % 24).padStart(2, '0')}:${String(f.similar.m % 60).padStart(2, '0')}`;
+        out.typical = { pct: f.pct, similar: t, hc: f.hc };
+        if (!out.busy) out.busy = { pct: f.pct, src: 'similar', at: out.from, other: t };
+      } else if (f) {
         const at = f.peak.i === 0 ? out.from : cleanName(stopPts[f.peak.i - 1].name);
         out.typical = { pct: f.pct, peak: f.peak.pct, at, hc: f.hc, offBy: f.offBy };
         if (!out.busy || out.busy.src !== 'live') out.busy = { pct: f.peak.pct, src: 'typical', at, leaving: f.pct };

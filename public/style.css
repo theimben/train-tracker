@@ -293,8 +293,12 @@ input[type="search"]:focus, select:focus { outline: 2px solid var(--amber); outl
 i.live { background: var(--c); }
 i.typ { border: 2px solid var(--c); box-sizing: border-box; }
 .pl-q { flex-basis: 100%; text-align: right; font-size: 12px; color: var(--amber); font-weight: 700; }
-.pl-strip { grid-area: strip; display: flex; gap: 2px; height: 6px; }
-.pl-strip .seg { border-radius: 3px; background: var(--c); }
+.pl-strip { grid-area: strip; display: flex; gap: 2px; height: 6px; margin: 4px 0 3px; }
+.pl-strip .seg { position: relative; border-radius: 3px; background: var(--c); }
+.pl-strip .seg i { position: absolute; left: 50%; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px;
+  border-radius: 50%; box-shadow: 0 0 0 2px var(--raised); }
+.pl-strip .seg i.typ { background: var(--raised); }
+#side:has(#plan:not([hidden])) .mini { display: none; }
 .pl-strip .seg.walk { background: repeating-linear-gradient(90deg, var(--c) 0 3px, transparent 3px 6px); }
 .pl-legs { padding: 4px 12px 12px; border-top: 1px solid var(--rule); }
 .pl-leg { display: grid; grid-template-columns: 44px 1fr; gap: 10px; padding: 10px 0 4px; }

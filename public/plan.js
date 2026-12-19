@@ -117,6 +117,9 @@
     else if (b.src === 'numbat') {
       words = `Usually <b>${esc(lv.name.toLowerCase())}</b>: about ${b.people.toLocaleString()} people a train at its busiest,
         ${esc(b.from)} to ${esc(b.to)}${b.seats ? ` (roughly ${b.seats} seats)` : ''}.`;
+    } else if (b.src === 'similar') {
+      words = `Probably <b>${esc(lv.name.toLowerCase())}</b>: this train isn't counted, but the ${esc(b.other)} from
+        ${esc(b.at)} usually has ${b.pct}% of seats taken.`;
     } else {
       words = `Usually <b>${esc(lv.name.toLowerCase())}</b>: ${b.pct}% of seats taken${b.at && b.leaving != null && b.at !== l.from
         ? ` by ${esc(b.at)}, ${b.leaving}% leaving ${esc(l.from)}` : ` leaving ${esc(b.at || l.from)}`}.`;
@@ -197,8 +200,13 @@
     const open = i === st.open;
     const total = j.legs.reduce((a, l) => a + (l.mins || 0), 0) || 1;
     const worst = j.worst ? TT().busyLevel(j.worst.pct) : null;
-    const strip = j.legs.map(l => `<span class="seg ${l.mode === 'walking' ? 'walk' : ''}" style="flex:${Math.max(l.mins || 1, 2)};--c:${colourOf(l)}"
-      title="${esc(legName(l))}${l.mode !== 'walking' ? `, ${hm(l.dep)} to ${hm(l.arr)}` : ''}"></span>`).join('');
+    // Each leg in its line's colour, with a dot for how busy it is likely to be.
+    const strip = j.legs.map(l => {
+      const b = l.busy && Number.isFinite(l.busy.pct) ? TT().busyLevel(l.busy.pct) : null;
+      return `<span class="seg ${l.mode === 'walking' ? 'walk' : ''}" style="flex:${Math.max(l.mins || 1, 2)};--c:${colourOf(l)}"
+        title="${esc(legName(l))}${l.mode !== 'walking' ? `, ${hm(l.dep)} to ${hm(l.arr)}${b ? `: ${b.name.toLowerCase()}` : ''}` : ''}">${
+        b ? `<i class="${l.busy.src === 'live' ? 'live' : 'typ'}" style="--c:${b.c}"></i>` : ''}</span>`;
+    }).join('');
     const trains = j.legs.filter(l => l.mode !== 'walking');
     const live = trains.find(l => l.live && (l.live.cancelled || l.live.late > 1));
     return `<li class="pl-j${open ? ' open' : ''}${j.quietest ? ' quiet' : ''}">
@@ -207,8 +215,8 @@
         <span class="pl-meta">${j.duration} min · ${j.changes ? `${j.changes} change${j.changes > 1 ? 's' : ''}` : 'direct'}${
           live ? ` · <em>${live.live.cancelled ? 'cancelled' : `${live.live.late} min late`}</em>` : ''}</span>
         <span class="pl-strip">${strip}</span>
-        <span class="pl-sum">${worst ? `<i style="--c:${worst.c}" class="${j.worst.src === 'live' ? 'live' : 'typ'}"></i>${
-          j.rated ? '' : 'Up to '}${esc(worst.name)}` : '<span class="none">No figures</span>'}${j.quietest ? '<span class="pl-q">Quietest</span>' : ''}</span>
+        <span class="pl-sum">${worst ? `${
+          j.rated ? esc(worst.name) : `Up to ${esc(worst.name.toLowerCase())}`}` : '<span class="none">No figures</span>'}${j.quietest ? '<span class="pl-q">Quietest</span>' : ''}</span>
       </button>
       ${open ? `<div class="pl-legs">${legs(j)}</div>` : ''}
     </li>`;

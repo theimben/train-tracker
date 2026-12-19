@@ -77,16 +77,20 @@ class TypicalLoading {
   // busiest of the stops in `along` (in calling order) before `arrMin`.
   // Matched on time within a few minutes, since the files are a timetable
   // or two old. Null if nothing is close enough.
-  findTrain({ day, tpls, depMin, along = [], arrMin = null, tol = 4 }) {
+  findTrain({ day, tpls, depMin, along = [], arrMin = null, tol = 4, near = 90 }) {
     if (!this.byStop.size || !Number.isFinite(depMin)) return null;
-    let best = null, bd = tol + 1;
+    let best = null, bd = Infinity;
     for (const t of tpls) {
       for (const [m, hc, pct, n] of this.byStop.get(`${day}|${t}`) || []) {
         const d = Math.abs(m - depMin);
         if (d < bd) { bd = d; best = { hc, m, pct, n, tpl: t }; }
       }
     }
-    if (!best) return null;
+    if (!best || bd > near) return null;
+    // Files count only some trains. With nothing within a few minutes, the
+    // nearest counted train from the same stop says roughly what to expect;
+    // it is marked as another train, and only its departure figure is used.
+    if (bd > tol) return { hc: best.hc, pct: best.pct, n: best.n, offBy: bd, similar: { m: best.m }, peak: { pct: best.pct, tpl: best.tpl, i: 0 } };
     // The same train further along: each stop's figure is how full it is
     // leaving there, so the last stop (where everyone gets off) is not asked.
     let peak = { pct: best.pct, tpl: best.tpl, i: 0 };
