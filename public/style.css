@@ -841,3 +841,5 @@ svg.crowd { display: block; margin: 6px 0 2px; }
 .pl-ahead p { margin: 2px 0 0; }
 .pl-ahead p.bad { color: var(--late2); }
 .st-tflbtns .st-mini { background: #1c3446 !important; color: var(--st-ink) !important; }
+.st-form .st-whole label { display: flex; flex-direction: row; flex: none; align-items: center; gap: 8px; font-size: 14px; color: var(--st-ink); }
+.st-form .st-whole label input { width: auto; }
