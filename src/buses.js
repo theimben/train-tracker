@@ -67,7 +67,7 @@ class Buses {
     this.busy = true;
     try {
       const url = `${FEED}?api_key=${encodeURIComponent(this.key)}&boundingBox=${box.join(',')}`;
-      const r = await fetch(url, { headers: { Accept: 'application/xml', 'User-Agent': 'uk-train-tracker' }, signal: AbortSignal.timeout(25000) });
+      const r = await fetch(url, { headers: { Accept: '*/*', 'User-Agent': 'uk-train-tracker' }, signal: AbortSignal.timeout(25000) });
       if (!r.ok) throw new Error(`BODS answered ${r.status}`);
       const xml = await r.text();
       let n = 0;
