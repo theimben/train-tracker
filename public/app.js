@@ -1479,6 +1479,7 @@
     clearTimeout(lineInfoTimer);
     lineSig = null;
     if (lineInfoFor !== id) { lineInfoData = null; lineInfoFor = null; }
+    if (busOn) loadBuses();   // only the open route's buses, or all again
     if (!id) { trainPanel.hidden = true; return; }
     trainPanel.hidden = false;
     const lo = lineObjs.get(id);
@@ -2408,7 +2409,11 @@
     if (d.tooWide) { busNote('zoom in to see them'); return; }
     busNote(d.buses.length ? `${d.buses.length} in view` : d.at ? 'none reporting here' : 'loading…');
     const seen = new Set();
+    // A bus route open in the panel: only its buses.
+    const fo = selectedLine && lineObjs.get(selectedLine);
+    const only = fo && fo.def.lazy ? String(fo.def.bus).toLowerCase() : null;
     for (const x of d.buses) {
+      if (only && String(x.line).toLowerCase() !== only) continue;
       seen.add(x.id);
       let m = busMarks.get(x.id);
       if (!m) {
