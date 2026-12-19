@@ -287,7 +287,6 @@ stats.siteUrl = process.env.SITE_URL || '';
 const { Disruptions } = require('./src/disruption');
 const disruptions = new Disruptions({ incidents, stats, log });
 const buses = new Buses({ log });
-const LONDON_BOX = [-0.56, 51.27, 0.34, 51.70];
 // The area a bus route covers, a little wider, for asking BODS for its buses.
 function busRouteBox(r) {
   let w = 180, s = 90, e = -180, n = -90;
@@ -785,7 +784,7 @@ const server = http.createServer((req, res) => {
     // The route's own area when its shape is known; otherwise (TfL busy)
     // all of Greater London, which still finds it by its number.
     Promise.all(ids.map(id => busRoutes.route(id).catch(() => null))).then(rs => {
-      const v = buses.forRoutes(ids.map((id, i) => ({ id, box: (rs[i] && busRouteBox(rs[i])) || LONDON_BOX })));
+      const v = buses.forRoutes(ids.map((id, i) => ({ id, box: rs[i] ? busRouteBox(rs[i]) : null })));
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(v));
     }).catch(e => { res.writeHead(500, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: e.message })); });

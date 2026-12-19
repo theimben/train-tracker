@@ -7,14 +7,18 @@
 //
 // Only the routes someone has ticked are fetched, like trains only showing
 // on ticked lines: each browser says which routes it wants, and every half
-// minute the server asks BODS for those routes alone (by line, within the
-// route's own area), dropping a route five minutes after the last ask.
+// minute the server asks BODS for TfL's buses in those routes' areas alone,
+// dropping a route five minutes after the last ask. (TfL's buses carry
+// internal codes as their LineRef, so they are picked out by the route
+// number they display, PublishedLineName, not asked for by line.)
 
 const FEED = 'https://data.bus-data.dft.gov.uk/api/v1/datafeed/';
 const POLL_MS = Math.max(15, Number(process.env.BUS_POLL_S) || 30) * 1000;
 const IDLE_MS = 5 * 60e3;          // stop fetching a route five minutes after the last look
 const STALE_MS = 10 * 60e3;        // a bus not heard from for ten minutes is dropped
-const MAX_ROUTES = 60;             // routes fetched per round, most recently wanted first
+const OPERATOR = 'TFLO';           // London buses in BODS
+const LONDON = [-0.56, 51.27, 0.34, 51.70];
+const PER_ROUTE_MAX = 8;           // more routes than this: one London-wide fetch instead
 const PARALLEL = 4;
 
 // SIRI-VM occupancy, where an operator sends it, as a rough % of seats.
@@ -59,7 +63,6 @@ class Buses {
     this.log = log;
     this.buses = new Map();          // vehicle -> bus
     this.wanted = new Map();         // route id -> { id, box, t }
-    this.how = new Map();            // route id -> 'line' | 'area': which BODS query finds it
     this.at = 0;
     this.error = null;
     this.busy = false;
@@ -88,24 +91,12 @@ class Buses {
     return r.text();
   }
 
-  // One route's buses. Asked for by line number within the route's area;
-  // if an operator numbers its lines differently there, the whole area is
-  // fetched instead and the route's buses picked out by their number.
-  async fetchRoute(w, now) {
-    const box = `boundingBox=${w.box.map(x => x.toFixed(4)).join(',')}`;
-    const mine = list => list.filter(b => String(b.line).toLowerCase() === w.id);
-    let how = this.how.get(w.id);
-    let list = [];
-    if (how !== 'area') {
-      list = mine(parse(await this.get(`lineRef=${encodeURIComponent(w.id.toUpperCase())}&${box}`), now));
-      if (list.length) how = 'line';
-    }
-    if (!list.length && how !== 'line') {
-      list = mine(parse(await this.get(box), now));
-      if (list.length) how = 'area';
-    }
-    if (how) this.how.set(w.id, how);
-    return list;
+  // The areas to fetch: each route's own, or all London when many routes
+  // (or one with no known shape) are wanted.
+  areas() {
+    const routes = [...this.wanted.values()];
+    if (routes.length > PER_ROUTE_MAX || routes.some(r => !r.box)) return [LONDON];
+    return routes.map(r => r.box);
   }
 
   async poll(now = Date.now()) {
@@ -114,27 +105,28 @@ class Buses {
     if (!this.wanted.size) { this.buses.clear(); return; }
     this.busy = true;
     try {
-      const routes = [...this.wanted.values()].sort((a, b) => b.t - a.t).slice(0, MAX_ROUTES);
-      let n = 0, failed = null;
-      for (let i = 0; i < routes.length; i += PARALLEL) {
-        const got = await Promise.all(routes.slice(i, i + PARALLEL).map(w => this.fetchRoute(w, now).catch(e => { failed = e.message; return null; })));
-        for (const list of got) {
-          if (!list) continue;
-          for (const b of list) {
-            const prev = this.buses.get(b.id);
-            b.prev = prev && (prev.lat !== b.lat || prev.lon !== b.lon) ? [prev.lat, prev.lon] : prev ? prev.prev : null;
-            this.buses.set(b.id, b);
-            n++;
-          }
-        }
+      const areas = this.areas();
+      const want = new Set(this.wanted.keys());
+      let failed = null;
+      const got = new Map();
+      for (let i = 0; i < areas.length; i += PARALLEL) {
+        const lists = await Promise.all(areas.slice(i, i + PARALLEL).map(box =>
+          this.get(`operatorRef=${OPERATOR}&boundingBox=${box.map(x => x.toFixed(4)).join(',')}`)
+            .then(xml => parse(xml, now)).catch(e => { failed = e.message; return []; })));
+        for (const list of lists) for (const b of list) if (want.has(String(b.line).toLowerCase())) got.set(b.id, b);
+      }
+      for (const b of got.values()) {
+        const prev = this.buses.get(b.id);
+        b.prev = prev && (prev.lat !== b.lat || prev.lon !== b.lon) ? [prev.lat, prev.lon] : prev ? prev.prev : null;
+        this.buses.set(b.id, b);
       }
       for (const [id, b] of this.buses) {
-        if (now - b.t > STALE_MS || !this.wanted.has(String(b.line).toLowerCase())) this.buses.delete(id);
+        if (now - b.t > STALE_MS || !want.has(String(b.line).toLowerCase())) this.buses.delete(id);
       }
       this.at = now;
       this.error = failed;
-      this.lastCount = n;
-      this.lastRoutes = routes.length;
+      this.lastCount = got.size;
+      this.lastAreas = areas.length;
     } finally {
       this.busy = false;
     }
@@ -148,10 +140,12 @@ class Buses {
     const ids = new Set();
     for (const r of routes) {
       const id = String(r.id).toLowerCase();
-      if (!id || !r.box || !r.box.every(Number.isFinite)) continue;
+      if (!id) continue;
+      const box = Array.isArray(r.box) && r.box.length === 4 && r.box.every(Number.isFinite) ? r.box : null;
       ids.add(id);
-      if (!this.wanted.has(id)) fresh = true;
-      this.wanted.set(id, { id, box: r.box, t: now });
+      const had = this.wanted.get(id);
+      if (!had || (!had.box && box)) fresh = true;
+      this.wanted.set(id, { id, box: box || (had && had.box) || null, t: now });
     }
     if (ids.size && (fresh || now - this.at > POLL_MS * 2)) this.poll(now).catch(err => { this.error = err.message; });
     const out = [];
@@ -173,13 +167,12 @@ class Buses {
     for (const b of list) lines[b.line] = (lines[b.line] || 0) + 1;
     const first = xml.split('<VehicleActivity>')[1] || '';
     return { ms: Date.now() - t0, bytes: xml.length, vehicles: list.length, lines,
-      sample: first.replace(/\s+/g, ' ').slice(0, 1500), how: Object.fromEntries(this.how),
-      wanted: [...this.wanted.keys()] };
+      sample: first.replace(/\s+/g, ' ').slice(0, 1500), wanted: [...this.wanted.keys()] };
   }
 
   summary() {
     return { enabled: this.enabled, at: this.at, routes: this.wanted.size, known: this.buses.size,
-      lastCount: this.lastCount || 0, lastRoutes: this.lastRoutes || 0, error: this.error };
+      lastCount: this.lastCount || 0, lastAreas: this.lastAreas || 0, error: this.error };
   }
 }
 
