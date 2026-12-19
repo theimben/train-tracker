@@ -10,12 +10,21 @@
 //
 // Serves the map from /public, and pushes train updates to browsers over a WebSocket at /ws.
 
+// API keys set through the admin endpoint live in data/state/keys.json
+// (never in the repository); the environment wins where both are set.
+const KEYS_FILE = require('path').join(__dirname, 'data', 'state', 'keys.json');
+const KEY_NAMES = ['TFL_APP_KEY', 'BODS_API_KEY'];
+try {
+  const saved = JSON.parse(require('fs').readFileSync(KEYS_FILE, 'utf8'));
+  for (const k of KEY_NAMES) if (saved[k] && !process.env[k]) process.env[k] = saved[k];
+} catch { /* none saved */ }
+
 // A TfL key (free from api-portal.tfl.gov.uk) lifts TfL's limit on requests
-// without one. If TFL_APP_KEY is set, every request to TfL's API carries it.
-if (process.env.TFL_APP_KEY) {
+// without one. When TFL_APP_KEY is set, every request to TfL's API carries it.
+{
   const realFetch = globalThis.fetch;
   globalThis.fetch = (input, init) => {
-    if (typeof input === 'string' && input.startsWith('https://api.tfl.gov.uk/')) {
+    if (process.env.TFL_APP_KEY && typeof input === 'string' && input.startsWith('https://api.tfl.gov.uk/')) {
       const u = new URL(input);
       u.searchParams.set('app_key', process.env.TFL_APP_KEY);
       input = u.toString();
@@ -547,6 +556,36 @@ const server = http.createServer((req, res) => {
     return res.end(JSON.stringify({ ...hello(), trains: [...lastSent.values()], summary: mergedSummary() }));
   }
   // Raw samples from the extra feeds, to check their format (admin only).
+  if (p === '/api/admin/keys' && req.method === 'POST') {
+    // Set API keys without editing the server: { "BODS_API_KEY": "...", "TFL_APP_KEY": "..." }.
+    const want = process.env.ADMIN_TOKEN || '';
+    const got = String(req.headers['x-admin-token'] || '');
+    if (!(want.length >= 16 && got.length === want.length && crypto.timingSafeEqual(Buffer.from(got), Buffer.from(want)))) {
+      res.writeHead(403, { 'Content-Type': 'application/json' });
+      return res.end('{"error":"Wrong admin token"}');
+    }
+    let body = '';
+    req.on('data', c => { body += c; if (body.length > 2000) req.destroy(); });
+    req.on('end', () => {
+      let saved = {};
+      try { saved = JSON.parse(fs.readFileSync(KEYS_FILE, 'utf8')); } catch { /* none yet */ }
+      let given = {};
+      try { given = JSON.parse(body || '{}'); } catch { /* empty */ }
+      const set = [];
+      for (const k of KEY_NAMES) {
+        const v = typeof given[k] === 'string' ? given[k].trim() : null;
+        if (!v || !/^[A-Za-z0-9_-]{8,128}$/.test(v)) continue;
+        saved[k] = v; process.env[k] = v; set.push(k);
+      }
+      if (set.includes('BODS_API_KEY')) buses.setKey(process.env.BODS_API_KEY);
+      fs.mkdirSync(path.dirname(KEYS_FILE), { recursive: true });
+      fs.writeFileSync(KEYS_FILE, JSON.stringify(saved), { mode: 0o600 });
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      // Names only, never the values.
+      res.end(JSON.stringify({ ok: true, set, have: KEY_NAMES.filter(k => !!process.env[k]) }));
+    });
+    return;
+  }
   if (p === '/api/admin/typical') {
     // Which trains an operator's loading file has at a timing point, for
     // checking the journey planner's matches. ?q=CHRTSEY or a station name.

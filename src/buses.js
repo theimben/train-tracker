@@ -32,10 +32,20 @@ class Buses {
     this.at = 0;
     this.error = null;
     this.busy = false;
-    if (this.key) {
-      this.timer = setInterval(() => this.poll().catch(e => { this.error = e.message; }), POLL_MS);
-      if (this.timer.unref) this.timer.unref();
-    }
+    if (this.key) this.start();
+  }
+
+  start() {
+    if (this.timer) return;
+    this.timer = setInterval(() => this.poll().catch(e => { this.error = e.message; }), POLL_MS);
+    if (this.timer.unref) this.timer.unref();
+  }
+
+  // A key given while running (through the admin endpoint).
+  setKey(key) {
+    this.key = key || '';
+    this.error = null;
+    if (this.key) this.start();
   }
 
   get enabled() { return !!this.key; }
