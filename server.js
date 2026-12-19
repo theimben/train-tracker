@@ -54,7 +54,6 @@ const { Planner } = require('./src/planner');
 const { CommuteWatch } = require('./src/commute');
 const { DailyJourneys } = require('./src/journeys');
 const { Buses } = require('./src/buses');
-const buses = new Buses({ log });
 const { lineInfo, wikiMisses } = require('./src/line-info');
 
 try { process.loadEnvFile(path.join(__dirname, '.env')); } catch { /* no .env – fine in demo mode */ }
@@ -277,6 +276,7 @@ setInterval(() => { try { replay.frame(statsTrains()); } catch (e) { log.error(`
 stats.siteUrl = process.env.SITE_URL || '';
 const { Disruptions } = require('./src/disruption');
 const disruptions = new Disruptions({ incidents, stats, log });
+const buses = new Buses({ log });
 const planner = new Planner({ stats, getDarwin: () => stores.darwin, typical, numbatLinks, log, disruptions,
   tflStations: () => (stores.tube ? stores.tube.lineDefs().flatMap(d => d.stations || []) : []) });
 const commutes = new CommuteWatch({ file: path.join(__dirname, 'data', 'state', 'commutes.json'), planner, disruptions,
