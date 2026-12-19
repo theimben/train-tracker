@@ -53,6 +53,8 @@ const numbatLinks = new NumbatLinks();   // TfL's typical people per train, by l
 const { Planner } = require('./src/planner');
 const { CommuteWatch } = require('./src/commute');
 const { DailyJourneys } = require('./src/journeys');
+const { Buses } = require('./src/buses');
+const buses = new Buses({ log });
 const { lineInfo, wikiMisses } = require('./src/line-info');
 
 try { process.loadEnvFile(path.join(__dirname, '.env')); } catch { /* no .env – fine in demo mode */ }
@@ -501,7 +503,7 @@ const server = http.createServer((req, res) => {
       };
     }
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ feed: FEED, feeds: FEEDS, merged: mergedSummary(), perFeed: per, extras: extras.summary(), consist: consist.summary(), td: td.summary(), rtppmAt: rtppm.latest && rtppm.latest.at, incidentsNow: incidents.current().length, typicalLoading: { files: typical.summary(), onMap: (() => { let live = 0, typ = 0; for (const t of lastSent.values()) { if (Number.isFinite(t.load)) live++; else if (t.loadTyp) typ++; } return { live, typical: typ }; })() }, tflRail: TFL_RAIL.map(g => ({ name: g.name, using: g.use || null, counts: g.counts || null })),
+    return res.end(JSON.stringify({ feed: FEED, feeds: FEEDS, merged: mergedSummary(), perFeed: per, extras: extras.summary(), consist: consist.summary(), td: td.summary(), rtppmAt: rtppm.latest && rtppm.latest.at, incidentsNow: incidents.current().length, buses: buses.summary(), typicalLoading: { files: typical.summary(), onMap: (() => { let live = 0, typ = 0; for (const t of lastSent.values()) { if (Number.isFinite(t.load)) live++; else if (t.loadTyp) typ++; } return { live, typical: typ }; })() }, tflRail: TFL_RAIL.map(g => ({ name: g.name, using: g.use || null, counts: g.counts || null })),
       wikipediaTitlesNotFound: wikiMisses() }, null, 2));
   }
   // Everything known about one train, fetched when the panel opens it. Kept
@@ -690,9 +692,15 @@ const server = http.createServer((req, res) => {
     }).catch(e => { res.writeHead(500); res.end(JSON.stringify({ error: e.message })); });
     return;
   }
+  if (p === '/api/buses') {
+    const [w, s1, e, n] = String(url.searchParams.get('bbox') || '').split(',').map(Number);
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify(buses.inView(w, s1, e, n)));
+  }
   if (p === '/api/plan') {
     const q = url.searchParams;
-    planner.plan({ from: q.get('from'), to: q.get('to'), date: q.get('date'), time: q.get('time'), arrive: q.get('arrive') === '1' })
+    planner.plan({ from: q.get('from'), to: q.get('to'), date: q.get('date'), time: q.get('time'), arrive: q.get('arrive') === '1',
+      buses: q.get('modes') === 'bus' })
       .then(out => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(out)); })
       .catch(e => { res.writeHead(502, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: `The journey planner did not answer (${e.message}). Try again in a moment.` })); });
     return;

@@ -843,3 +843,13 @@ svg.crowd { display: block; margin: 6px 0 2px; }
 .st-tflbtns .st-mini { background: #1c3446 !important; color: var(--st-ink) !important; }
 .st-form .st-whole label { display: flex; flex-direction: row; flex: none; align-items: center; gap: 8px; font-size: 14px; color: var(--st-ink); }
 .st-form .st-whole label input { width: auto; }
+
+/* Buses */
+.bus-icon { background: none; border: 0; }
+.leaflet-marker-icon.bus-icon { transition: transform 4s linear; }
+.bus-still .leaflet-marker-icon.bus-icon, .leaflet-zoom-anim .leaflet-marker-icon.bus-icon { transition: none; }
+@media (prefers-reduced-motion: reduce) { .leaflet-marker-icon.bus-icon { transition: none; } }
+.bus-dot { display: block; width: 8px; height: 8px; border-radius: 2px; background: #e3342f; box-sizing: border-box; border: 1px solid #07121a; }
+.bus-pill { display: inline-block; min-width: 24px; padding: 2px 5px; border-radius: 4px; text-align: center; white-space: nowrap;
+  font: 700 11px/1.2 'Barlow Semi Condensed', sans-serif; color: #fff; background: #e3342f; border: 1px solid #07121a; }
+.sw-note { font-size: 12px; color: var(--dim); margin-left: 2px; }

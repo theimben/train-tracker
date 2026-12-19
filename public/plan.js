@@ -18,7 +18,8 @@
     mildmay: '#0077AD', suffragette: '#5BBD72', weaver: '#823A62', windrush: '#ED1B00', tram: '#5FB526',
   };
   const RAIL = '#9fb3c4';
-  const colourOf = l => (l.mode === 'walking' ? '#6f8798' : TT().lift(TFL_COLOUR[l.line] || RAIL));
+  const BUS = '#e3342f';
+  const colourOf = l => (l.mode === 'walking' ? '#6f8798' : l.mode === 'bus' ? BUS : TT().lift(TFL_COLOUR[l.line] || RAIL));
 
   // ---- London time helpers ----
   const fmt = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', weekday: 'short', hourCycle: 'h23' });
@@ -115,6 +116,8 @@
     }
     return null;
   }
+  let useBuses = false;
+  try { useBuses = localStorage.getItem('traintracker.planBuses') === '1'; } catch { /* fine */ }
   const st = { from: '', to: '', when: 'now', date: ymd(Date.now()), time: hm(Date.now() + 10 * 60e3), result: null, open: 0, busy: false, error: '' };
   let layer = null;
   let places = null;
@@ -151,6 +154,7 @@
     st.busy = true; st.error = ''; render();
     const q = new URLSearchParams({ from: st.from, to: st.to });
     if (st.when !== 'now') { q.set('date', st.date); q.set('time', st.time); if (st.when === 'arrive') q.set('arrive', '1'); }
+    if (useBuses) q.set('modes', 'bus');
     try {
       const r = await fetch(`/api/plan?${q}`).then(x => x.json());
       if (r.error) { st.error = r.error; st.result = null; }
@@ -177,7 +181,7 @@
     const b = l.busy;
     if (!b || !Number.isFinite(b.pct)) {
       if (l.mode === 'walking') return '';
-      return '<p class="pl-busy none">No passenger figures for this train.</p>';
+      return `<p class="pl-busy none">No passenger figures for this ${l.mode === 'bus' ? 'bus' : 'train'}.</p>`;
     }
     const lv = TT().busyLevel(b.pct);
     const dot = `<i class="${b.src === 'live' ? 'live' : 'typ'}" style="--c:${lv.c}"></i>`;
@@ -203,7 +207,8 @@
     return `<p class="pl-live">${late}${v.plat ? ` · platform ${esc(v.plat)}` : ''}${v.hc ? ` · ${esc(v.hc)}` : ''}${
       v.reason ? ` · ${esc(v.reason)}` : ''}${onMap}</p>`;
   }
-  const legName = l => (l.mode === 'national-rail' ? l.lineName : l.mode === 'walking' ? 'Walk' : l.lineName.replace(/\s+line$/i, '') + (['tube'].includes(l.mode) ? ' line' : ''));
+  const legName = l => (l.mode === 'national-rail' ? l.lineName : l.mode === 'walking' ? 'Walk' : l.mode === 'bus' ? `Bus ${l.line || l.lineName}`
+    : l.lineName.replace(/\s+line$/i, '') + (['tube'].includes(l.mode) ? ' line' : ''));
 
   // Closures, strikes, incidents and engineering works on a leg.
   const SERIOUS = new Set([1, 2, 3, 4, 5, 6, 11, 16, 99]);
@@ -233,6 +238,10 @@
         <div class="pl-seg" role="radiogroup" aria-label="When">
           ${[['now', 'Leave now'], ['depart', 'Leave at'], ['arrive', 'Arrive by']].map(([k, n]) =>
             `<button type="button" role="radio" aria-checked="${st.when === k}" data-when="${k}">${n}</button>`).join('')}
+        </div>
+        <div class="pl-seg pl-modes" role="radiogroup" aria-label="Travel by">
+          <button type="button" role="radio" aria-checked="${!useBuses}" data-modes="rail">Trains only</button>
+          <button type="button" role="radio" aria-checked="${useBuses}" data-modes="bus">Trains and buses</button>
         </div>
         <div class="pl-when" ${st.when === 'now' ? 'hidden' : ''}>
           <select id="pl-date" aria-label="Day">${dates.map(t => `<option value="${ymd(t)}" ${ymd(t) === st.date ? 'selected' : ''}>${esc(dayName(t, today))}</option>`).join('')}</select>
@@ -309,6 +318,7 @@
       <label class="pl-row">Warn me<select data-k="lead">${[15, 30, 45, 60, 90].map(m => `<option value="${m}" ${(c.lead || 45) === m ? 'selected' : ''}>${m} min before</option>`).join('')}</select></label>
       <label class="sw"><input type="checkbox" data-k="alerts" ${c.alerts !== false ? 'checked' : ''}> Phone alerts for delays, cancellations and disruption</label>
       <label class="sw"><input type="checkbox" data-k="busy" ${c.busy !== false ? 'checked' : ''}> Suggest a quieter train when mine is very busy</label>
+      <label class="sw"><input type="checkbox" data-k="buses" ${c.buses !== false ? 'checked' : ''}> Offer a bus when the trains are out or packed</label>
       <label class="sw"><input type="checkbox" data-k="allClear" ${c.allClear ? 'checked' : ''}> Tell me when everything looks fine too</label>
       ${c.topic ? `<div class="pl-ntfy">
         <p>Alerts arrive through <b>ntfy</b>, a free app for Android and iPhone. Install it, tap <b>+</b> and subscribe to this topic (server ntfy.sh):</p>
@@ -344,7 +354,7 @@
         <button type="button" class="d-toggle" data-shift="1">Later</button>
         ${action}
       </div>
-      <p class="d-foot">Journeys from TfL's Journey Planner. How busy: live counts from National Rail's Darwin where a train
+      <p class="d-foot">Journeys from TfL's Journey Planner${r.buses ? ', buses included' : ', trains and trams only'}. How busy: live counts from National Rail's Darwin where a train
         reports them; otherwise operators' own counts (South Western Railway so far) and TfL's counts for its lines. Usual
         figures are averages, so a train can be busier on the day.</p>`;
   }
@@ -417,6 +427,14 @@
       st.from = $('pl-to').value.trim(); st.to = $('pl-from').value.trim();
       render();
     };
+    for (const b of panel.querySelectorAll('[data-modes]')) {
+      b.onclick = () => {
+        st.from = $('pl-from').value.trim(); st.to = $('pl-to').value.trim();
+        useBuses = b.dataset.modes === 'bus';
+        try { localStorage.setItem('traintracker.planBuses', useBuses ? '1' : '0'); } catch { /* fine */ }
+        if (st.result && st.from && st.to) search(); else render();
+      };
+    }
     for (const b of panel.querySelectorAll('[data-when]')) {
       b.onclick = () => {
         st.from = $('pl-from').value.trim(); st.to = $('pl-to').value.trim();

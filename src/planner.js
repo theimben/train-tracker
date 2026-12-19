@@ -130,7 +130,9 @@ class Planner {
     return out;
   }
 
-  async plan({ from, to, date, time, arrive = false }) {
+  // buses: true to include buses (TfL's planner covers London's and many
+  // around it); otherwise trains, trams and walking only.
+  async plan({ from, to, date, time, arrive = false, buses = false }) {
     const [A, B] = await Promise.all([this.place(from), this.place(to)]);
     if (!A) return { error: `Could not find a station called "${from}".` };
     if (!B) return { error: `Could not find a station called "${to}".` };
@@ -139,8 +141,7 @@ class Planner {
     const t = /^\d{2}:\d{2}$/.test(time || '') ? time.replace(':', '') : now.time;
     const query = (a, b) => `${JP}/${encodeURIComponent(a)}/to/${encodeURIComponent(b)}?date=${d}&time=${t}`
       + `&timeIs=${arrive ? 'Arriving' : 'Departing'}&nationalSearch=true&walkingSpeed=Average`
-      // Trains, trams and walking: no buses, which have no busy figures here.
-      + `&mode=${encodeURIComponent(`${MODES},walking`)}`;
+      + `&mode=${encodeURIComponent(`${MODES},${buses ? 'bus,' : ''}walking`)}`;
     let url = query(A.id, B.id);
     const hit = this.cache.get(url);
     let body;
@@ -189,7 +190,7 @@ class Planner {
     }
     return {
       from: A, to: B, date: `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6)}`, time: `${t.slice(0, 2)}:${t.slice(2)}`,
-      arrive: !!arrive, journeys,
+      arrive: !!arrive, buses: !!buses, journeys,
     };
   }
 

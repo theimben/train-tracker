@@ -44,8 +44,11 @@ const arrival = j => {
 };
 const via = j => {
   const t = trainLegs(j);
-  if (t.length <= 1) return 'direct';
-  return `via ${t.slice(0, -1).map(l => l.to).join(' and ')}`;
+  // With a bus in it, say each step: "by the 446 bus to Staines, then a train".
+  if (t.some(l => l.mode === 'bus')) {
+    return `by ${t.map(l => (l.mode === 'bus' ? `the ${l.line || l.lineName} bus to ${l.to}` : `${l.mode === 'national-rail' ? 'a train' : `the ${l.lineName || l.line}`} to ${l.to}`)).join(', then ')}`;
+  }
+  return t.length <= 1 ? 'direct' : `via ${t.slice(0, -1).map(l => l.to).join(' and ')}`;
 };
 // Warnings on a journey's legs that should make someone think again:
 // closures and strikes, severe delays, incidents, and works that take
@@ -118,6 +121,8 @@ class CommuteWatch {
     if (b.busy != null) c.busy = !!b.busy; else if (c.busy == null) c.busy = true;
     if (b.allClear != null) c.allClear = !!b.allClear; else if (c.allClear == null) c.allClear = false;
     if (b.alerts != null) c.alerts = !!b.alerts; else if (c.alerts == null) c.alerts = true;
+    // Offer a bus when the trains are out or packed (and nothing else will do).
+    if (b.buses != null) c.buses = !!b.buses; else if (c.buses == null) c.buses = true;
     c.trips = c.trips || {};
     for (const dir of ['out', 'back']) {
       const t = b.trips && b.trips[dir];
@@ -137,7 +142,7 @@ class CommuteWatch {
 
   view(c) {
     return { id: c.id, topic: c.topic, from: c.from, to: c.to, days: c.days, lead: c.lead, busy: c.busy,
-      allClear: c.allClear, alerts: c.alerts, trips: c.trips };
+      allClear: c.allClear, alerts: c.alerts, buses: c.buses, trips: c.trips };
   }
 
   get(id) { const c = this.list.get(String(id)); return c ? this.view(c) : null; }
@@ -255,6 +260,21 @@ class CommuteWatch {
     } else if (issues.some(i => i.kind === 'busy') && usualBusy != null) {
       alt = cands.filter(j => j.worst && j.worst.pct <= usualBusy - BUSY_GAIN)
         .sort((x, y) => x.worst.pct - y.worst.pct || arrival(x) - arrival(y))[0] || null;
+    }
+    // Nothing by train: try again with buses allowed, if wanted. A bus has
+    // no busy figure, so for crowding alone it is only offered when it gets
+    // in no later than the usual train.
+    const wantBus = c.buses !== false && !alt && (serious || issues.some(i => i.kind === 'busy'));
+    if (wantBus) {
+      const [ba, bb] = await Promise.all([
+        this.planner.plan({ from, to, date, time: pad(early), buses: true }),
+        this.planner.plan({ from, to, date, time: trip.time, buses: true }),
+      ]);
+      const bus = [...(ba.journeys || []), ...(bb.journeys || [])]
+        .filter(j => trainLegs(j).some(l => l.mode === 'bus') && j.start >= now + 3 * 60e3 && !cancelled(j) && clear(j))
+        .filter(j => (serious ? arrival(j) <= target + 60 * 60e3 : arrival(j) <= target))
+        .sort((x, y) => arrival(x) - arrival(y));
+      alt = bus[0] || null;
     }
     const sum = j => j && ({
       start: j.start, end: j.end, arrive: arrival(j), duration: j.duration, via: via(j), sig: signature(j),

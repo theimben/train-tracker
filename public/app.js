@@ -2255,6 +2255,93 @@
     }
   }
 
+  // ---------- buses (Bus Open Data Service) ----------
+  // Live positions of local buses in England, fetched for the area in view
+  // once zoomed in far enough to tell them apart. Drawn as red badges with the
+  // route number close up, small squares further out; they glide between
+  // updates (positions come every 30 seconds or so).
+  const BUS_ZOOM = 12;
+  const busLayer = L.layerGroup();
+  const busMarks = new Map();
+  let busOn = false, busTimer = null, busReq = 0;
+  try { busOn = localStorage.getItem('traintracker.buses') === '1'; } catch { /* fine */ }
+  const busNote = t => { const el = $('buses-note'); if (el) el.textContent = t; };
+  const OCC_WORDS = { seatsAvailable: 'Seats available', standingAvailable: 'Standing room only', full: 'Full' };
+  function busIcon(b, z) {
+    const close = z >= 14;
+    const lv = Number.isFinite(b.pct) ? busyLevel(b.pct) : null;
+    const ring = colourBy === 'busy' && lv ? `box-shadow:0 0 0 2px ${lv.c};` : '';
+    return L.divIcon({
+      className: 'bus-icon',
+      html: close ? `<span class="bus-pill" style="${ring}">${esc(b.line || '?')}</span>` : `<span class="bus-dot" style="${ring}"></span>`,
+      iconSize: close ? null : [8, 8],
+      iconAnchor: close ? [12, 10] : [4, 4],
+    });
+  }
+  function busTip(b) {
+    const ago = Math.max(0, Math.round((Date.now() - b.t) / 1000));
+    return `<b>Bus ${esc(b.line || '')}</b>${b.dest ? ` to ${esc(b.dest)}` : ''}<br><span class="tip-sub">${esc(b.op || '')}${
+      b.occ ? ` · ${esc(OCC_WORDS[b.occ] || b.occ)}` : ''} · ${ago < 90 ? `${ago} s ago` : `${Math.round(ago / 60)} min ago`}</span>`;
+  }
+  async function loadBuses() {
+    clearTimeout(busTimer);
+    if (!busOn) return;
+    busTimer = setTimeout(loadBuses, 15000);
+    const z = map.getZoom();
+    if (z < BUS_ZOOM) {
+      busLayer.clearLayers(); busMarks.clear();
+      busNote('zoom in to see them');
+      return;
+    }
+    const b = map.getBounds();
+    const mine = ++busReq;
+    let d;
+    try { d = await fetch(`/api/buses?bbox=${[b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map(x => x.toFixed(4)).join(',')}`).then(r => r.json()); }
+    catch { busNote('could not reach the server'); return; }
+    if (mine !== busReq || !busOn) return;
+    if (!d.enabled) { busNote('needs a free Bus Open Data key on the server'); return; }
+    if (d.tooWide) { busNote('zoom in to see them'); return; }
+    busNote(d.buses.length ? `${d.buses.length} in view` : d.at ? 'none reporting here' : 'loading…');
+    const seen = new Set();
+    for (const x of d.buses) {
+      seen.add(x.id);
+      let m = busMarks.get(x.id);
+      if (!m) {
+        m = L.marker([x.lat, x.lon], { icon: busIcon(x, z), keyboard: false });
+        m.bindTooltip('', { direction: 'top', offset: [0, -8], className: 'line-tip' });
+        m.addTo(busLayer);
+        busMarks.set(x.id, m);
+      } else {
+        m.setLatLng([x.lat, x.lon]);
+        if ((z >= 14) !== m._close || m._pct !== x.pct || m._line !== x.line) m.setIcon(busIcon(x, z));
+      }
+      m._close = z >= 14; m._pct = x.pct; m._line = x.line;
+      m.setTooltipContent(busTip(x));
+    }
+    for (const [id, m] of busMarks) if (!seen.has(id)) { busLayer.removeLayer(m); busMarks.delete(id); }
+  }
+  function setBuses(on) {
+    busOn = on;
+    try { localStorage.setItem('traintracker.buses', on ? '1' : '0'); } catch { /* fine */ }
+    if (on) { busLayer.addTo(map); loadBuses(); }
+    else { clearTimeout(busTimer); busLayer.remove(); busLayer.clearLayers(); busMarks.clear(); busNote('zoom in to see them'); }
+  }
+  if ($('buses-on')) {
+    $('buses-on').checked = busOn;
+    $('buses-on').addEventListener('change', e => setBuses(e.target.checked));
+  }
+  // New area or zoom: fetch now. No gliding while the map itself moves.
+  map.on('zoomstart movestart', () => map.getContainer().classList.add('bus-still'));
+  map.on('zoomend moveend', () => {
+    setTimeout(() => map.getContainer().classList.remove('bus-still'), 50);
+    if (!busOn) return;
+    const z = map.getZoom();
+    for (const m of busMarks.values()) if ((z >= 14) !== m._close) { m._close = z >= 14; m.setIcon(busIcon({ line: m._line, pct: m._pct }, z)); }
+    clearTimeout(busTimer);
+    busTimer = setTimeout(loadBuses, 300);
+  });
+  if (busOn) setBuses(true);
+
   // ---------- the console header: clock and network figures ----------
   const clockFmt = new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
