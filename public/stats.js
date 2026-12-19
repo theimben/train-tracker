@@ -33,7 +33,7 @@
     window.trainTracker.focusTrain(id);
   }
 
-  let data = null, tab = 'overview', timer = null, stations = null;
+  let data = null, tab = 'overview', timer = null, stations = null, allPlaces = null;
   const overlay = $('stats');
 
   // ---------- small helpers ----------
@@ -807,15 +807,59 @@
         <button type="submit">Track this route</button>
       </div>
       <p class="st-msg" role="status"></p>
+      <div class="st-tflhelp" hidden></div>
       <datalist id="st-stations"></datalist>`;
     el.appendChild(form);
     const dl = form.querySelector('datalist');
-    const fill = () => { dl.innerHTML = (stations || []).map(s => `<option value="${esc(s)}">`).join(''); };
-    if (stations) fill();
-    else fetch('/api/stations').then(r => r.json()).then(s => { stations = s; fill(); }).catch(() => {});
+    // Every station is suggested, the Underground's too: a route with one is
+    // split into the National Rail parts that can be recorded.
+    const fill = () => { dl.innerHTML = (allPlaces || stations || []).map(s => `<option value="${esc(s)}">`).join(''); };
+    if (stations && allPlaces) fill();
+    else {
+      Promise.all([
+        stations ? stations : fetch('/api/stations').then(r => r.json()),
+        allPlaces ? allPlaces : fetch('/api/plan/places').then(r => r.json()),
+      ]).then(([a, b]) => { stations = a; allPlaces = b; fill(); }).catch(() => {});
+    }
+    const isRail = n => (stations || []).some(s => s.toLowerCase() === String(n).trim().toLowerCase());
+    const help = form.querySelector('.st-tflhelp');
     form.onsubmit = async e => {
       e.preventDefault();
       const msg = form.querySelector('.st-msg');
+      help.hidden = true;
+      const from = form.from.value.trim(), to = form.to.value.trim();
+      if (stations && (!isRail(from) || !isRail(to))) {
+        msg.textContent = 'Finding the National Rail part of that journey…';
+        const pl = await fetch(`/api/plan?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`).then(r => r.json()).catch(() => null);
+        msg.textContent = '';
+        const legs = [];
+        for (const l of ((pl && pl.journeys && pl.journeys[0]) || { legs: [] }).legs) {
+          if (l.mode === 'national-rail' && isRail(l.from) && isRail(l.to) && !legs.some(x => x.from === l.from && x.to === l.to)) legs.push({ from: l.from, to: l.to });
+        }
+        const tflEnd = !isRail(from) ? from : to;
+        help.hidden = false;
+        help.innerHTML = `<p><b>${esc(tflEnd)}</b> isn't a National Rail station. My routes records National Rail trains against
+            their timetable; the Underground has no timetable to measure delays against, so it can't be recorded here.</p>
+          ${legs.length ? `<p>You can record the National Rail part${legs.length > 1 ? 's' : ''} of the journey:</p>
+            <div class="st-tflbtns">${legs.map((l, i) => `<button type="button" class="st-go" data-leg="${i}">Track ${esc(l.from)} → ${esc(l.to)}</button>`).join('')}</div>` : ''}
+          <p>To see how busy the whole journey is likely to be, or get alerts when it's disrupted:</p>
+          <div class="st-tflbtns"><button type="button" class="st-mini" data-plan>Plan ${esc(from)} → ${esc(to)}</button></div>`;
+        for (const b of help.querySelectorAll('[data-leg]')) {
+          b.onclick = async () => {
+            const l = legs[+b.dataset.leg];
+            const r = await fetch('/api/stats/routes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(l) });
+            const out = await r.json().catch(() => ({}));
+            if (!r.ok) { b.textContent = out.error || 'Could not add that route'; b.disabled = true; return; }
+            b.textContent = `Tracking ${l.from} → ${l.to}`; b.disabled = true;
+            load();
+          };
+        }
+        help.querySelector('[data-plan]').onclick = () => {
+          close();
+          if (window.trainPlanner) window.trainPlanner.plan(from, to);
+        };
+        return;
+      }
       msg.textContent = 'Adding…';
       try {
         const r = await fetch('/api/stats/routes', {

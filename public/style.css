@@ -809,3 +809,8 @@ svg.crowd { display: block; margin: 6px 0 2px; }
 .st-tabs[hidden] { display: none; }
 #st-close { margin-left: auto; }
 .st-form button { background: var(--amber) !important; color: #1a1200 !important; }
+.st-tflhelp { margin-top: 12px; padding: 12px 14px; border-radius: 8px; background: #142a38; font-size: 14px; line-height: 1.5; color: var(--st-ink); }
+.st-tflhelp[hidden] { display: none; }
+.st-tflhelp p { margin: 0 0 8px; }
+.st-tflbtns { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.st-tflbtns button:disabled { opacity: .7; cursor: default; }

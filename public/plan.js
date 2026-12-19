@@ -460,6 +460,11 @@
     }
   }
 
+  // For other pages: open the planner on a trip.
+  window.trainPlanner = {
+    plan(from, to) { st.from = from; st.to = to; st.when = 'now'; open(); search(); },
+  };
+
   // ---- the chosen journey on the map ----
   function clearMap() { if (layer) { layer.remove(); layer = null; } }
   function drawChosen() {
