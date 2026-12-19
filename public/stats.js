@@ -992,7 +992,7 @@
       const all = d.days.slice(-30);
       const lab = i => { const dt = new Date(`${all[i].day}T12:00:00Z`); return all.length <= 10 || i % 3 === 0 ? dt.toLocaleDateString('en-GB', { weekday: 'short' }).slice(0, 2) + dt.getUTCDate() : null; };
       grid.appendChild(card('Train journeys by day', `Each train counted once a day${d.line === 'all' ? '' : ' if it ran along this line'}. Today is so far.`,
-        all.length ? host => columnChart(host, { values: all.map(x => x.trains), minTop: 10, fmt: v => num(Math.round(v)), color: C.blue, ticks: lab,
+        all.length > 1 || past.length ? host => columnChart(host, { values: all.map(x => x.trains), minTop: 10, fmt: v => num(Math.round(v)), color: C.blue, ticks: lab,
           label: i => `train journeys on ${all[i].day}${all[i].day === d.today.day ? ' so far' : ''}` }) : empty('Recording starts now: the first full day appears tomorrow.'),
         { head: ['Day', 'Train journeys', 'Passenger journeys (estimate)'], rows: all.map(x => [x.day, x.trains, x.pax ?? '–']) }, 'wide'));
 

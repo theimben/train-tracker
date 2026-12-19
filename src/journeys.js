@@ -224,6 +224,8 @@ class DailyJourneys {
     }));
     const live = T && T.day === today;
     const todayTrains = live && T.keys[id] ? T.keys[id].size : 0;
+    // Today, so far, as the last day.
+    if (!days.length || days[days.length - 1].day !== today) days.push({ day: today, trains: todayTrains, pax: this.pax(id, today), partial: true });
     const shared = id === 'tfl-circle' || id === 'tfl-hammersmith-city';
     const lines = this.names ? [...this.names].map(([lid, v]) => ({ id: lid, name: v.name, group: v.group }))
       .sort((a, b) => a.group.localeCompare(b.group) || a.name.localeCompare(b.name)) : [];
