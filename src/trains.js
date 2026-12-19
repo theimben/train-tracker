@@ -108,7 +108,7 @@ class TrainStore {
       t.event = 'ACTIVATED';
     }
     t.lastSeen = Date.now();
-    this.changed.add(t.id);
+    this.touch(t);
   }
 
   onCancellation(b) {
@@ -126,7 +126,7 @@ class TrainStore {
     t.id = b.revised_train_id;
     t.headcode = headcodeFromTrainId(t.id);
     this.trains.set(t.id, t);
-    this.changed.add(t.id);
+    this.touch(t);
   }
 
   onMovement(b, hint) {
@@ -170,7 +170,7 @@ class TrainStore {
       t.departedAt = null;
       t.runTimeMs = 0;
     }
-    this.changed.add(t.id);
+    this.touch(t);
   }
 
   // From the Train Describer: a train with this headcode has arrived at (or
@@ -191,7 +191,7 @@ class TrainStore {
         t.lastReportAt = at;
         t.lastSeen = Date.now();
         if (t.from.lat != null) { t.trail.push([t.from.lat, t.from.lon]); if (t.trail.length > TRAIL_LENGTH) t.trail.shift(); }
-        this.changed.add(t.id);
+        this.touch(t);
         this.stats.tdArrivals = (this.stats.tdArrivals || 0) + 1;
         return true;
       }
@@ -201,6 +201,18 @@ class TrainStore {
       }
     }
     return false;
+  }
+
+  // A train has changed: rebuild what the browsers get for it next time.
+  // Until then the same object is handed out, so the server can tell what
+  // changed by reference and send only that.
+  touch(t) {
+    t._ser = undefined;
+    this.changed.add(t.id);
+  }
+  payload(t) {
+    if (t._ser === undefined) t._ser = this.serialise(t);
+    return t._ser;
   }
 
   expire(now = Date.now()) {
@@ -281,7 +293,7 @@ class TrainStore {
   snapshot() {
     const out = [];
     for (const t of this.trains.values()) {
-      const s = this.serialise(t);
+      const s = this.payload(t);
       if (s) out.push(s);
     }
     return out;
@@ -291,7 +303,7 @@ class TrainStore {
     const trains = [];
     for (const id of this.changed) {
       const t = this.trains.get(id);
-      const s = t && this.serialise(t);
+      const s = t && this.payload(t);
       if (s) trains.push(s);
     }
     const removed = [...this.removed];

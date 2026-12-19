@@ -2561,7 +2561,7 @@
 
   const compactN = n => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}m` : n >= 1e4 ? `${Math.round(n / 1e3)}k` : n.toLocaleString('en-GB'));
   async function refreshKpis() {
-    const d = await fetch('/api/stats').then(r => (r.ok ? r.json() : null)).catch(() => null);
+    const d = await fetch('/api/kpis').then(r => (r.ok ? r.json() : null)).catch(() => null);
     if (!d) return;
     const ppm = d.rtppm && d.rtppm.national;
     const ppmEl = $('kpi-ppm');

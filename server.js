@@ -54,6 +54,7 @@ const { Incidents } = require('./src/incidents');
 const { KbStations } = require('./src/kbstations');
 const { TrainDescriber } = require('./src/td');
 const crypto = require('crypto');
+const zlib = require('zlib');
 const { TrackNetwork } = require('./src/track');
 const { Lines } = require('./src/lines');
 const { TubeStore } = require('./src/tube');
@@ -578,7 +579,48 @@ function serveFile(res, file, req) {
   });
 }
 
+// Compress text answers for browsers that accept it: the line map, stats and
+// the app's own files shrink five to ten times. The same answer (a file, or
+// the line map) is compressed once and remembered.
+const GZ_TYPES = /json|javascript|css|html|svg|text\/plain/;
+const gzCache = new Map();
+function gzipAnswers(req, res) {
+  if (!/\bgzip\b/.test(String(req.headers['accept-encoding'] || ''))) return;
+  const writeHead = res.writeHead.bind(res), write = res.write.bind(res), end = res.end.bind(res);
+  let status = null, headers = {}, flushed = false;
+  const flush = () => { if (!flushed) { flushed = true; if (status !== null) writeHead(status, headers); } };
+  res.writeHead = (code, a, b) => {
+    status = code;
+    headers = { ...(typeof a === 'object' && a ? a : typeof b === 'object' && b ? b : {}) };
+    return res;
+  };
+  res.write = (...x) => { flush(); return write(...x); };
+  res.end = (body, ...rest) => {
+    if (flushed || !body || typeof body === 'function' || !(typeof body === 'string' || Buffer.isBuffer(body))) { flush(); return end(body, ...rest); }
+    const type = String(headers['Content-Type'] || res.getHeader('Content-Type') || '');
+    const len = Buffer.byteLength(body);
+    if (len < 1400 || !GZ_TYPES.test(type) || headers['Content-Encoding'] || res.getHeader('Content-Encoding') || (status !== null && status >= 300 && status < 400)) {
+      flush(); return end(body, ...rest);
+    }
+    const key = crypto.createHash('sha1').update(body).digest('base64');
+    let z = gzCache.get(key);
+    if (!z) {
+      z = zlib.gzipSync(body, { level: 6 });
+      gzCache.set(key, z);
+      if (gzCache.size > 40) gzCache.delete(gzCache.keys().next().value);
+    }
+    if (status === null) status = res.statusCode || 200;
+    headers = { ...headers, 'Content-Encoding': 'gzip', Vary: 'Accept-Encoding' };
+    delete headers['Content-Length'];
+    res.removeHeader('Content-Length');
+    flushed = true;
+    writeHead(status, headers);
+    return end(z);
+  };
+}
+
 const server = http.createServer((req, res) => {
+  gzipAnswers(req, res);
   const url = new URL(req.url, 'http://x');
   let p = decodeURIComponent(url.pathname);
   // Readiness probe. Answers as soon as the server is listening, before the
@@ -821,6 +863,13 @@ const server = http.createServer((req, res) => {
     const crs = [...new Set(names.map(n => (stats.stations.find(x => x[0].toLowerCase() === n.toLowerCase()) || [])[3]).filter(Boolean))];
     return res.end(JSON.stringify({ names, crs, at: Date.now(), rail: rail.slice(0, 40), tfl: tfl.slice(0, 40) }));
   }
+  if (p === '/api/kpis') {
+    // Just the header's figures, so the page needn't fetch all the stats.
+    const ps = stats.passengers(dayShareSoFar());
+    return sendJson(res, 200, { rtppm: rtppm.latest ? { national: rtppm.latest.national } : null,
+      incidents: incidents.current().filter(i => !i.planned).map(i => ({ planned: false })),
+      passengers: ps ? { modes: (ps.modes || []).map(m => ({ key: m.key, soFar: m.soFar })) } : null });
+  }
   if (p === '/api/stats') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify({ ...stats.api(statsTrains(), stores.darwin), passengers: stats.passengers(dayShareSoFar()),
@@ -1003,7 +1052,10 @@ const server = http.createServer((req, res) => {
 });
 
 // ---------- websocket ----------
-const wss = new WebSocketServer({ server, path: '/ws' });
+// Messages are compressed (most of an update is repeated text), which cuts
+// what a phone downloads several times over.
+const wss = new WebSocketServer({ server, path: '/ws',
+  perMessageDeflate: { threshold: 1024, zlibDeflateOptions: { level: 3 }, concurrencyLimit: 4 } });
 
 function hello() {
   return { type: 'hello', mode: DEMO ? 'demo' : 'live', feed: FEED, feeds: FEEDS, speed: SPEED, serverTime: Date.now() };
