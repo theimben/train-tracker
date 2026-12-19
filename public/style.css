@@ -538,6 +538,9 @@ svg.crowd { display: block; margin: 6px 0 2px; }
   #panel { border-right: 0; border-top: 1px solid var(--rule); }
   #panel footer { display: none; }
   #side { width: 100%; border-left: 0; }
+  /* Planning on a phone: the planner gets the whole screen under the header. */
+  body:has(#plan:not([hidden])) { grid-template-rows: auto minmax(0, 1fr) 0; }
+  body:has(#plan:not([hidden])) #panel { display: none; }
   #replay { flex-wrap: wrap; margin-bottom: 10px; }
 }
 /* ================= stats ================= */
