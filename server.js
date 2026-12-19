@@ -37,6 +37,7 @@ const { TubeStore } = require('./src/tube');
 const { NumbatLinks } = require('./src/numbat-links');
 const numbatLinks = new NumbatLinks();   // TfL's typical people per train, by link
 const { Planner } = require('./src/planner');
+const { CommuteWatch } = require('./src/commute');
 const { lineInfo, wikiMisses } = require('./src/line-info');
 
 try { process.loadEnvFile(path.join(__dirname, '.env')); } catch { /* no .env – fine in demo mode */ }
@@ -258,6 +259,8 @@ const replay = new Replay({ dir: path.join(__dirname, 'data', 'state', 'replay')
 setInterval(() => { try { replay.frame(statsTrains()); } catch (e) { log.error(`replay: ${e.message}`); } }, 60 * 1000);
 stats.siteUrl = process.env.SITE_URL || '';
 const planner = new Planner({ stats, getDarwin: () => stores.darwin, typical, numbatLinks, log });
+const commutes = new CommuteWatch({ file: path.join(__dirname, 'data', 'state', 'commutes.json'), planner,
+  siteUrl: process.env.SITE_URL || '', reasons: reasons.data, log });
 setTimeout(() => stats.sample(statsTrains(), stores.darwin), 60 * 1000);
 setInterval(() => stats.sample(statsTrains(), stores.darwin), Stats.SAMPLE_MS);
 setInterval(() => stats.trackRoutes(stores.darwin), 60 * 1000);
@@ -650,6 +653,43 @@ const server = http.createServer((req, res) => {
     planner.plan({ from: q.get('from'), to: q.get('to'), date: q.get('date'), time: q.get('time'), arrive: q.get('arrive') === '1' })
       .then(out => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(out)); })
       .catch(e => { res.writeHead(502, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: `The journey planner did not answer (${e.message}). Try again in a moment.` })); });
+    return;
+  }
+  if (p === '/api/commute') {
+    const id = url.searchParams.get('id');
+    if (req.method === 'POST') {
+      let body = '';
+      req.on('data', c => { body += c; if (body.length > 4000) req.destroy(); });
+      req.on('end', () => {
+        let out;
+        try { out = commutes.upsert(JSON.parse(body || '{}')); } catch { out = { error: 'Could not read that commute.' }; }
+        // Notifications link back to the site as it was reached.
+        if (!commutes.siteUrl && req.headers.host) commutes.siteUrl = `http://${req.headers.host}`;
+        res.writeHead(out.error ? 400 : 200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(out));
+      });
+      return;
+    }
+    if (req.method === 'DELETE') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify(commutes.remove(id)));
+    }
+    const c = commutes.get(id);
+    res.writeHead(c ? 200 : 404, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify(c || { error: 'No such commute' }));
+  }
+  if (p === '/api/commute/status') {
+    commutes.status(url.searchParams.get('id')).then(out => {
+      res.writeHead(out.error ? 404 : 200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(out));
+    }).catch(e => { res.writeHead(502, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: e.message })); });
+    return;
+  }
+  if (p === '/api/commute/test' && req.method === 'POST') {
+    commutes.test(url.searchParams.get('id')).then(out => {
+      res.writeHead(out.ok ? 200 : 502, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(out));
+    });
     return;
   }
   if (p === '/api/plan/places') {

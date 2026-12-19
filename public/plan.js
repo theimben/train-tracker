@@ -44,9 +44,48 @@
   }
 
   // ---- state ----
+  // The commute lives on the server (it sends the alerts); the browser
+  // keeps a copy and its id.
   const KEY = 'traintracker.commute';
   let commute = null;
   try { commute = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch { /* none */ }
+  // An older, browser-only commute: { from, to, out, back }.
+  if (commute && !commute.trips) {
+    commute = { from: commute.from, to: commute.to, trips: {
+      ...(commute.out ? { out: { time: commute.out } } : {}), ...(commute.back ? { back: { time: commute.back } } : {}) } };
+  }
+  let status = null;          // the server's check of the next trip each way
+  let showSettings = false;
+  const DAYS = [[1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu'], [5, 'Fri'], [6, 'Sat'], [0, 'Sun']];
+  const signature = j => j.legs.filter(l => l.mode !== 'walking').map(l => `${l.line || l.mode}:${l.from}>${l.to}`).join('|');
+  const label = j => `${hm(j.start)}${j.changes ? ` via ${j.legs.filter(l => l.mode !== 'walking').slice(0, -1).map(l => l.to).join(', ')}` : ' direct'}`;
+
+  function keep() { try { localStorage.setItem(KEY, JSON.stringify(commute)); } catch { /* fine */ } }
+  async function saveCommute(patch) {
+    commute = { ...(commute || {}), ...patch, trips: { ...((commute && commute.trips) || {}), ...((patch && patch.trips) || {}) } };
+    keep();
+    try {
+      const r = await fetch('/api/commute', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(commute) }).then(x => x.json());
+      if (!r.error) { commute = r; keep(); }
+    } catch { /* kept in the browser; sent next time */ }
+    render();
+    refreshStatus();
+  }
+  async function refreshStatus() {
+    if (!commute || !commute.id || panel.hidden) return;
+    try { status = await fetch(`/api/commute/status?id=${encodeURIComponent(commute.id)}`).then(r => r.json()); }
+    catch { status = null; }
+    if (status && status.error) {
+      // Gone from the server (a reset): register it again.
+      if (/No such/.test(status.error)) { delete commute.id; delete commute.topic; status = null; saveCommute({}); }
+      return;
+    }
+    const box = $('pl-status');
+    if (box) box.innerHTML = statusHtml();
+    wireStatus();
+  }
+  setInterval(refreshStatus, 2 * 60e3);
+  if (commute && !commute.id) saveCommute({});
   const st = { from: '', to: '', when: 'now', date: ymd(Date.now()), time: hm(Date.now() + 10 * 60e3), result: null, open: 0, busy: false, error: '' };
   let layer = null;
   let places = null;
@@ -56,6 +95,7 @@
     TT().closeDetails();
     panel.hidden = false;
     render();
+    refreshStatus();
     if (!st.from) setTimeout(() => { const el = $('pl-from'); if (el) el.focus(); }, 0);
     drawChosen();
   }
@@ -143,10 +183,7 @@
     const dates = Array.from({ length: 7 }, (_, i) => today + i * 86400e3);
     panel.innerHTML = `
       <div class="d-head"><h2 class="pl-title">Plan a journey</h2><button type="button" class="d-close" aria-label="Close">×</button></div>
-      ${commute ? `<div class="pl-commute">
-          <button type="button" data-go="out"><b>To ${esc(commute.to)}</b><span>${esc(commute.out)} weekdays</span></button>
-          <button type="button" data-go="back"><b>To ${esc(commute.from)}</b><span>${esc(commute.back)} weekdays</span></button>
-        </div>` : ''}
+      ${commute ? commuteHtml() : ''}
       <form id="pl-form" class="pl-form" autocomplete="off">
         <div class="pl-ends">
           <label>From<input id="pl-from" list="pl-places" value="${esc(st.from)}" placeholder="e.g. Chertsey" required></label>
@@ -174,12 +211,79 @@
     wire();
   }
 
+  function daysWords(days) {
+    const d = (days || [1, 2, 3, 4, 5]).slice().sort();
+    if (d.join() === '1,2,3,4,5') return 'weekdays';
+    if (d.length === 7) return 'every day';
+    return DAYS.filter(([n]) => d.includes(n)).map(([, w]) => w).join(', ');
+  }
+  function commuteHtml() {
+    const c = commute;
+    const trip = dir => c.trips && c.trips[dir];
+    const btn = (dir, to) => (trip(dir)
+      ? `<button type="button" data-go="${dir}"><b>To ${esc(to)}</b><span>${esc(trip(dir).label || trip(dir).time)}, ${esc(daysWords(c.days))}</span></button>`
+      : `<button type="button" class="unset" data-go="${dir}"><b>To ${esc(to)}</b><span>Pick your usual train</span></button>`);
+    return `<section class="pl-commute-card">
+      <div class="pl-commute">${btn('out', c.to)}${btn('back', c.from)}</div>
+      <div id="pl-status" class="pl-status">${statusHtml()}</div>
+      <p class="pl-alerts">${c.alerts === false ? 'Alerts off' : `Alerts ${c.lead || 45} min before you leave`}${
+        c.topic ? '' : ' (not set up yet)'}
+        <button type="button" class="d-toggle" id="pl-settings" aria-expanded="${showSettings}">${showSettings ? 'Done' : 'Settings'}</button></p>
+      ${showSettings ? settingsHtml() : ''}
+    </section>`;
+  }
+  function statusHtml() {
+    if (!commute || !commute.id) return '';
+    if (!status) return '<p class="pl-st muted">Checking your next trips…</p>';
+    return ['out', 'back'].filter(d => status[d] && !status[d].error).map(d => {
+      const r = status[d];
+      const day = dayName(new Date(`${r.date}T12:00:00Z`).getTime(), Date.now());
+      const u = r.usual;
+      const head = `${esc(day)} ${esc(u ? hm(u.start) : r.time)} to ${esc(r.to)}`;
+      if (r.ok && u) {
+        return `<p class="pl-st ok"><b>${head}</b>${u.late ? `${u.late} min late` : 'On time so far'}${u.busy ? `, ${u.busy.src === 'live' ? '' : 'usually '}${esc(u.busy.name)}` : ''}.</p>`;
+      }
+      const issue = r.issues[0];
+      const a = r.alternative;
+      return `<div class="pl-st warn"><b>${head}</b>${esc(issue ? issue.text : 'Check the planner')}.${a
+        ? ` Better: the ${esc(hm(a.start))} ${esc(a.via)}, in at ${esc(hm(a.arrive))}${a.busy ? `, ${a.busy.src === 'live' ? '' : 'usually '}${esc(a.busy.name)}` : ''}.
+          <button type="button" class="d-toggle" data-alt="${d}">Show me</button>` : ''}</div>`;
+    }).join('') || '<p class="pl-st muted">No trips on the days you travel this week.</p>';
+  }
+  function settingsHtml() {
+    const c = commute;
+    return `<div class="pl-settings">
+      <p class="pl-sl">Days you travel</p>
+      <div class="pl-days">${DAYS.map(([n, w]) => `<label><input type="checkbox" data-day="${n}" ${(c.days || [1, 2, 3, 4, 5]).includes(n) ? 'checked' : ''}>${w}</label>`).join('')}</div>
+      <label class="pl-row">Warn me<select id="pl-lead">${[15, 30, 45, 60, 90].map(m => `<option value="${m}" ${(c.lead || 45) === m ? 'selected' : ''}>${m} min before</option>`).join('')}</select></label>
+      <label class="sw"><input type="checkbox" id="pl-al" ${c.alerts !== false ? 'checked' : ''}> Phone alerts for delays, cancellations and disruption</label>
+      <label class="sw"><input type="checkbox" id="pl-busy" ${c.busy !== false ? 'checked' : ''}> Suggest a quieter train when mine is very busy</label>
+      <label class="sw"><input type="checkbox" id="pl-ok" ${c.allClear ? 'checked' : ''}> Tell me when everything looks fine too</label>
+      ${c.topic ? `<div class="pl-ntfy">
+        <p>Alerts arrive through <b>ntfy</b>, a free app for Android and iPhone. Install it, tap <b>+</b> and subscribe to this topic (server ntfy.sh):</p>
+        <p><code>${esc(c.topic)}</code> <button type="button" class="d-toggle" id="pl-copy">Copy</button></p>
+        <p><a href="https://ntfy.sh/${esc(c.topic)}" target="_blank" rel="noopener">Or open the alerts in a browser</a> ·
+          <button type="button" class="d-toggle" id="pl-test">Send a test</button> <span id="pl-test-out"></span></p>
+        <p class="d-foot">Anyone who knows the topic can read these alerts, so keep it to yourself.</p>
+      </div>` : ''}
+      <button type="button" class="d-toggle pl-remove" id="pl-remove">Remove my commute</button>
+    </div>`;
+  }
+
   function results(r) {
     const when = r.arrive ? `arriving by ${r.time}` : `leaving from ${r.time}`;
     const day = new Date(`${r.date}T12:00:00Z`);
     const dayWords = dayName(day.getTime(), Date.now());
     if (!r.journeys.length) return `<p class="pl-error">No journeys found ${esc(when)}. Try another time.</p>`;
-    const saved = commute && commute.from === r.from.name && commute.to === r.to.name;
+    const dir = !commute ? null : commute.from === r.from.name && commute.to === r.to.name ? 'out'
+      : commute.from === r.to.name && commute.to === r.from.name ? 'back' : null;
+    const openJ = r.journeys[st.open];
+    const usualSig = dir && commute.trips && commute.trips[dir] ? commute.trips[dir].sig : null;
+    const isUsual = openJ && dir && usualSig === signature(openJ) && commute.trips[dir].time === hm(openJ.start);
+    const action = !openJ ? '' : !commute ? '<button type="button" class="d-toggle" id="pl-save" data-dir="out">Make this my commute</button>'
+      : isUsual ? `<span class="pl-saved">Your usual journey ${dir === 'out' ? 'there' : 'home'}</span>`
+        : dir ? `<button type="button" class="d-toggle" id="pl-save" data-dir="${dir}">Make the ${esc(hm(openJ.start))} my usual journey ${dir === 'out' ? 'there' : 'home'}</button>`
+          : '<button type="button" class="d-toggle" id="pl-save" data-dir="new">Make this my commute instead</button>';
     return `
       <div class="pl-rhead">
         <p><b>${esc(r.from.name)}</b> to <b>${esc(r.to.name)}</b><span>${esc(dayWords)}, ${esc(when)}</span></p>
@@ -188,8 +292,7 @@
       <div class="pl-more">
         <button type="button" class="d-toggle" data-shift="-1">Earlier</button>
         <button type="button" class="d-toggle" data-shift="1">Later</button>
-        ${saved ? '<span class="pl-saved">Saved as your commute</span>'
-          : '<button type="button" class="d-toggle" id="pl-save">Save as my commute</button>'}
+        ${action}
       </div>
       <p class="d-foot">Journeys from TfL's Journey Planner. How busy: live counts from National Rail's Darwin where a train
         reports them; otherwise operators' own counts (South Western Railway so far) and TfL's counts for its lines. Usual
@@ -198,6 +301,9 @@
 
   function journeyCard(j, i) {
     const open = i === st.open;
+    const r = st.result;
+    const dir = commute && r ? (commute.from === r.from.name && commute.to === r.to.name ? 'out' : commute.from === r.to.name && commute.to === r.from.name ? 'back' : null) : null;
+    const usual = dir && commute.trips[dir] && commute.trips[dir].sig === signature(j) && commute.trips[dir].time === hm(j.start);
     const total = j.legs.reduce((a, l) => a + (l.mins || 0), 0) || 1;
     const worst = j.worst ? TT().busyLevel(j.worst.pct) : null;
     // Each leg in its line's colour, with a dot for how busy it is likely to be.
@@ -216,7 +322,7 @@
           live ? ` · <em>${live.live.cancelled ? 'cancelled' : `${live.live.late} min late`}</em>` : ''}</span>
         <span class="pl-strip">${strip}</span>
         <span class="pl-sum">${worst ? `${
-          j.rated ? esc(worst.name) : `Up to ${esc(worst.name.toLowerCase())}`}` : '<span class="none">No figures</span>'}${j.quietest ? '<span class="pl-q">Quietest</span>' : ''}</span>
+          j.rated ? esc(worst.name) : `Up to ${esc(worst.name.toLowerCase())}`}` : '<span class="none">No figures</span>'}${j.quietest ? '<span class="pl-q">Quietest</span>' : ''}${usual ? '<span class="pl-q usual">Your usual</span>' : ''}</span>
       </button>
       ${open ? `<div class="pl-legs">${legs(j)}</div>` : ''}
     </li>`;
@@ -276,10 +382,11 @@
     for (const b of panel.querySelectorAll('[data-go]')) {
       b.onclick = () => {
         const out = b.dataset.go === 'out';
+        const trip = commute.trips && commute.trips[b.dataset.go];
         st.from = out ? commute.from : commute.to;
         st.to = out ? commute.to : commute.from;
         st.when = 'depart';
-        st.time = out ? commute.out : commute.back;
+        st.time = trip ? trip.time : out ? '07:30' : '17:30';
         st.date = nextWorkday(st.time);
         search();
       };
@@ -287,12 +394,69 @@
     const save = $('pl-save');
     if (save) {
       save.onclick = () => {
-        const r = st.result;
-        const t = r.arrive ? r.time : hm(r.journeys[0] ? r.journeys[0].start : Date.now());
-        commute = { from: r.from.name, to: r.to.name, out: t, back: (commute && commute.back) || '17:30' };
-        try { localStorage.setItem(KEY, JSON.stringify(commute)); } catch { /* fine */ }
+        const r = st.result, j = r.journeys[st.open];
+        if (!j) return;
+        const trip = { time: hm(j.start), sig: signature(j), label: label(j) };
+        const d = save.dataset.dir;
+        if (d === 'new') saveCommute({ from: r.from.name, to: r.to.name, trips: { out: trip, back: null } });
+        else if (!commute) saveCommute({ from: r.from.name, to: r.to.name, days: [1, 2, 3, 4, 5], trips: { out: trip } });
+        else saveCommute({ trips: { [d]: trip } });
+      };
+    }
+    const set = $('pl-settings');
+    if (set) set.onclick = () => { showSettings = !showSettings; render(); };
+    for (const cb of panel.querySelectorAll('[data-day]')) {
+      cb.onchange = () => saveCommute({ days: [...panel.querySelectorAll('[data-day]:checked')].map(x => +x.dataset.day) });
+    }
+    if ($('pl-lead')) $('pl-lead').onchange = e => saveCommute({ lead: +e.target.value });
+    if ($('pl-al')) $('pl-al').onchange = e => saveCommute({ alerts: e.target.checked });
+    if ($('pl-busy')) $('pl-busy').onchange = e => saveCommute({ busy: e.target.checked });
+    if ($('pl-ok')) $('pl-ok').onchange = e => saveCommute({ allClear: e.target.checked });
+    if ($('pl-copy')) $('pl-copy').onclick = () => navigator.clipboard && navigator.clipboard.writeText(commute.topic);
+    if ($('pl-test')) {
+      $('pl-test').onclick = async () => {
+        const o = $('pl-test-out');
+        o.textContent = 'Sending…';
+        const r = await fetch(`/api/commute/test?id=${encodeURIComponent(commute.id)}`, { method: 'POST' }).then(x => x.json()).catch(() => ({}));
+        o.textContent = r.ok ? 'Sent' : 'Could not send';
+      };
+    }
+    if ($('pl-remove')) {
+      $('pl-remove').onclick = async () => {
+        if (commute.id) await fetch(`/api/commute?id=${encodeURIComponent(commute.id)}`, { method: 'DELETE' }).catch(() => {});
+        commute = null; status = null; showSettings = false;
+        try { localStorage.removeItem(KEY); } catch { /* fine */ }
         render();
       };
+    }
+    wireStatus();
+  }
+
+  // "Show me" on a better journey: plan that trip and open the alternative.
+  function wireStatus() {
+    for (const b of panel.querySelectorAll('[data-alt]')) {
+      b.onclick = async () => {
+        const r = status && status[b.dataset.alt];
+        if (!r) return;
+        st.from = r.from; st.to = r.to; st.when = 'depart'; st.date = r.date;
+        st.time = hm(r.alternative.start - 15 * 60e3);
+        await search();
+        const i = st.result ? st.result.journeys.findIndex(j => j.start === r.alternative.start && signature(j) === r.alternative.sig) : -1;
+        if (i >= 0) { st.open = i; render(); drawChosen(); }
+      };
+    }
+  }
+
+  // A link from an alert: ?plan=from|to|date|time opens that trip.
+  {
+    const q = new URLSearchParams(location.search).get('plan');
+    if (q) {
+      const [f, t, d, tm] = q.split('|');
+      if (f && t) {
+        st.from = f; st.to = t;
+        if (/^\d{4}-\d{2}-\d{2}$/.test(d || '') && /^\d{2}:\d{2}$/.test(tm || '')) { st.when = 'depart'; st.date = d; st.time = tm; }
+        setTimeout(() => { open(); search(); }, 300);
+      }
     }
   }
 

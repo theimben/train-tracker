@@ -249,6 +249,33 @@ input[type="search"]:focus, select:focus { outline: 2px solid var(--amber); outl
 .pl-commute b { display: block; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pl-commute span { font-size: 12.5px; color: var(--dim); font-variant-numeric: tabular-nums; }
 .pl-form { display: grid; gap: 10px; margin-top: 12px; }
+.pl-commute-card { margin-top: 12px; padding: 10px; border-radius: 8px; background: #0f2230; border: 1px solid var(--rule); }
+.pl-commute-card .pl-commute { margin: 0; }
+.pl-commute button.unset { border-style: dashed; }
+.pl-commute button.unset span { color: var(--amber); }
+.pl-status { display: grid; gap: 6px; margin-top: 8px; }
+.pl-st { margin: 0; padding: 7px 9px; border-radius: 6px; font-size: 13.5px; line-height: 1.4; background: var(--raised); }
+.pl-st b { display: block; font-size: 12.5px; color: var(--dim); font-weight: 600; }
+.pl-st.ok { box-shadow: inset 3px 0 0 var(--ontime); }
+.pl-st.warn { box-shadow: inset 3px 0 0 var(--late2); background: rgba(240, 138, 60, 0.1); }
+.pl-st.warn .d-toggle { margin-left: 4px; color: var(--amber); border-color: var(--amber); }
+.pl-st.muted { color: var(--dim); }
+.pl-alerts { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 8px 0 0; font-size: 13px; color: var(--dim); }
+.pl-settings { display: grid; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--rule); font-size: 14px; }
+.pl-sl { margin: 0; font-size: 13px; color: var(--dim); }
+.pl-days { display: flex; flex-wrap: wrap; gap: 4px; }
+.pl-days label { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; padding: 3px 7px; border-radius: 4px;
+  background: var(--raised); border: 1px solid var(--rule); cursor: pointer; }
+.pl-days input { margin: 0; }
+.pl-row { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 8px; font-size: 14px; }
+.pl-row select { font-size: 14px; padding: 5px 8px; }
+.pl-settings .sw { align-items: flex-start; line-height: 1.35; }
+.pl-settings .sw input { margin-top: 2px; flex: none; }
+.pl-ntfy { padding: 8px 10px; border-radius: 6px; background: var(--raised); font-size: 13px; line-height: 1.45; }
+.pl-ntfy p { margin: 0 0 6px; }
+.pl-ntfy code { font-size: 12.5px; color: var(--amber); word-break: break-all; }
+.pl-remove { justify-self: start; color: var(--late3); border-color: rgba(255, 90, 90, 0.4); }
+.pl-q.usual { color: var(--ontime); }
 .pl-ends { display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto; gap: 6px 8px; align-items: end; }
 .pl-ends label { grid-column: 1; display: grid; gap: 3px; font-size: 13px; color: var(--dim); }
 .pl-ends input { width: 100%; font: inherit; font-size: 15px; padding: 7px 10px; color: var(--text);
