@@ -1,6 +1,8 @@
-// Journey planner, in the right-hand bar. Finds journeys through the server
-// (TfL's planner plus our passenger figures), shows how busy each train is
-// likely to be, draws the chosen one on the map, and remembers a commute.
+// Journeys, in the right-hand bar: the journeys someone makes, each checked
+// before they leave (busy, late, cancelled, disrupted, with a better way and
+// a phone alert), and a planner. The planner finds journeys through the
+// server (TfL's planner plus our passenger figures), shows how busy each
+// train is likely to be, draws the chosen one on the map, and saves it.
 (() => {
   'use strict';
   const $ = id => document.getElementById(id);
@@ -118,17 +120,19 @@
   }
   let useBuses = false;
   try { useBuses = localStorage.getItem('traintracker.planBuses') === '1'; } catch { /* fine */ }
-  const st = { from: '', to: '', when: 'now', date: ymd(Date.now()), time: hm(Date.now() + 10 * 60e3), result: null, open: 0, busy: false, error: '' };
+  const st = { tab: null, from: '', to: '', when: 'now', date: ymd(Date.now()), time: hm(Date.now() + 10 * 60e3), result: null, open: 0, busy: false, error: '' };
   let layer = null;
   let places = null;
 
   // ---- opening and closing ----
-  function open() {
+  function open(tab) {
     TT().closeDetails();
     panel.hidden = false;
+    if (tab) st.tab = tab;
+    else if (!st.tab) st.tab = commutes.length ? 'mine' : 'plan';
     render();
     refreshStatus();
-    if (!st.from) setTimeout(() => { const el = $('pl-from'); if (el) el.focus(); }, 0);
+    if (st.tab === 'plan' && !st.from) setTimeout(() => { const el = $('pl-from'); if (el) el.focus(); }, 0);
     drawChosen();
   }
   function close() {
@@ -150,6 +154,7 @@
 
   // ---- asking ----
   async function search() {
+    st.tab = 'plan';
     if (!st.from || !st.to) { st.error = 'Enter where you are going from and to.'; render(); return; }
     st.busy = true; st.error = ''; render();
     const q = new URLSearchParams({ from: st.from, to: st.to });
@@ -225,9 +230,14 @@
     const r = st.result;
     const today = Date.now();
     const dates = Array.from({ length: 7 }, (_, i) => today + i * 86400e3);
+    const tab = st.tab || 'plan';
     panel.innerHTML = `
-      <div class="d-head"><h2 class="pl-title">Plan a journey</h2><button type="button" class="d-close" aria-label="Close">×</button></div>
-      ${commutes.length ? `<section class="pl-saved-list"><h3 class="pl-sh">Your journeys</h3>${commutes.map((c, i) => commuteHtml(c, i)).join('')}</section>` : ''}
+      <div class="d-head"><h2 class="pl-title">Journeys</h2><button type="button" class="d-close" aria-label="Close">×</button></div>
+      <div class="pl-tabs" role="tablist" aria-label="Journeys">
+        <button type="button" role="tab" data-tab="mine" aria-selected="${tab === 'mine'}">Your journeys${commutes.length ? ` <span>${commutes.length}</span>` : ''}</button>
+        <button type="button" role="tab" data-tab="plan" aria-selected="${tab === 'plan'}">Plan a journey</button>
+      </div>
+      ${tab === 'mine' ? mineHtml() : `
       <form id="pl-form" class="pl-form" autocomplete="off">
         <div class="pl-ends">
           <label>From<input id="pl-from" list="pl-places" value="${esc(st.from)}" placeholder="e.g. Chertsey" required></label>
@@ -252,11 +262,37 @@
       </form>
       ${st.error ? `<p class="pl-error">${esc(st.error)}</p>` : ''}
       ${r ? results(r) : `<p class="d-sub pl-intro">See how busy each train is likely to be before you set off: live counts where trains report them,
-        and otherwise the usual figures for that train at that time of day.</p>`}`;
+        and otherwise the usual figures for that train at that time of day.</p>`}`}`;
 
-    if (places) $('pl-places').innerHTML = places.map(n => `<option value="${esc(n)}">`).join('');
-    else loadPlaces();
+    if (tab === 'plan') {
+      if (places) $('pl-places').innerHTML = places.map(n => `<option value="${esc(n)}">`).join('');
+      else loadPlaces();
+    }
     wire();
+  }
+
+  // The saved journeys, each with how its next trip looks and its alerts.
+  function mineHtml() {
+    if (!commutes.length) {
+      return `<div class="pl-empty">
+        <p><b>Save a journey you make often</b> and it's checked before you leave each day: how busy your train is likely to be,
+          delays, cancellations, line closures, strikes and engineering works, with a better way to go when there is one.</p>
+        <p>Your phone gets an alert ahead of time, and the evening before planned disruption.</p>
+        <button type="button" class="pl-go" data-tab="plan">Plan a journey to save</button>
+      </div>
+      <button type="button" class="pl-records" data-records>Punctuality records for National Rail routes</button>`;
+    }
+    const on = commutes.filter(c => c.alerts !== false && c.topic).length;
+    const setUp = commutes.filter(c => c.alerts !== false && !c.topic).length;
+    return `<section class="pl-saved-list">
+        <p class="pl-alert-sum ${on ? 'ok' : ''}">${on
+          ? `Phone alerts on for ${on === commutes.length ? (on === 1 ? 'this journey' : `all ${on} journeys`) : `${on} of ${commutes.length} journeys`}.`
+          : 'Phone alerts are off.'}${setUp ? ' Some are still being set up.' : ''}
+          <span>To get them, open a journey's <b>Settings</b> and subscribe to its topic in the free ntfy app.</span></p>
+        ${commutes.map((c, i) => commuteHtml(c, i)).join('')}
+      </section>
+      <button type="button" class="d-toggle pl-add" data-tab="plan">Add another journey</button>
+      <button type="button" class="pl-records" data-records>Punctuality records for National Rail routes</button>`;
   }
 
   function daysWords(days) {
@@ -272,6 +308,7 @@
       : `<button type="button" class="unset" data-go="${i}|${dir}"><b>To ${esc(to)}</b><span>Pick your usual train</span></button>`);
     const open = settingsFor === i;
     return `<div class="pl-commute-card">
+      <h3 class="pl-ctitle">${esc(c.from)} <span>and</span> ${esc(c.to)}</h3>
       <div class="pl-commute">${btn('out', c.to)}${btn('back', c.from)}</div>
       <div id="pl-status-${i}" class="pl-status">${statusHtml(c)}</div>
       <p class="pl-alerts">${c.alerts === false ? 'Alerts off' : `Alerts ${c.lead || 45} min before you leave`}${
@@ -416,7 +453,21 @@
 
   function wire() {
     panel.querySelector('.d-close').onclick = close;
+    for (const b of panel.querySelectorAll('[data-tab]')) {
+      b.onclick = () => {
+        if ($('pl-from')) { st.from = $('pl-from').value.trim(); st.to = $('pl-to').value.trim(); }
+        st.tab = b.dataset.tab; render(); refreshStatus(); drawChosen();
+        if (st.tab === 'plan' && !st.from) $('pl-from').focus();
+      };
+    }
+    for (const b of panel.querySelectorAll('[data-records]')) {
+      b.onclick = () => { close(); if (window.trainStats) window.trainStats.openRecords(); };
+    }
     const f = $('pl-form');
+    if (f) wireForm(f);
+    wireSaved();
+  }
+  function wireForm(f) {
     f.onsubmit = e => {
       e.preventDefault();
       st.from = $('pl-from').value.trim(); st.to = $('pl-to').value.trim();
@@ -449,6 +500,18 @@
     }
     for (const b of panel.querySelectorAll('[data-shift]')) b.onclick = () => shift(+b.dataset.shift);
     for (const b of panel.querySelectorAll('.pl-show')) b.onclick = () => { close(); TT().focusTrain(b.dataset.id); };
+    const save = $('pl-save');
+    if (save) {
+      save.onclick = () => {
+        const r = st.result, j = r.journeys[st.open];
+        if (!j) return;
+        const trip = { time: hm(j.start), sig: signature(j), label: label(j) };
+        if (save.dataset.dir === 'new') saveCommute(null, { from: r.from.name, to: r.to.name, days: [1, 2, 3, 4, 5], trips: { out: trip } });
+        else saveCommute(+save.dataset.i, { trips: { [save.dataset.dir]: trip } });
+      };
+    }
+  }
+  function wireSaved() {
     for (const b of panel.querySelectorAll('[data-go]')) {
       b.onclick = () => {
         const [i, dir] = b.dataset.go.split('|');
@@ -461,16 +524,6 @@
         st.time = trip ? trip.time : out ? '07:30' : '17:30';
         st.date = nextWorkday(st.time);
         search();
-      };
-    }
-    const save = $('pl-save');
-    if (save) {
-      save.onclick = () => {
-        const r = st.result, j = r.journeys[st.open];
-        if (!j) return;
-        const trip = { time: hm(j.start), sig: signature(j), label: label(j) };
-        if (save.dataset.dir === 'new') saveCommute(null, { from: r.from.name, to: r.to.name, days: [1, 2, 3, 4, 5], trips: { out: trip } });
-        else saveCommute(+save.dataset.i, { trips: { [save.dataset.dir]: trip } });
       };
     }
     for (const b of panel.querySelectorAll('[data-set]')) {
@@ -541,6 +594,7 @@
   // For other pages: open the planner on a trip.
   window.trainPlanner = {
     plan(from, to) { st.from = from; st.to = to; st.when = 'now'; open(); search(); },
+    show(tab) { open(tab); },
     // For My routes: saved journeys, their status, adding and removing.
     list: () => commutes.slice(),
     statusHtml: c => statusHtml(c),
@@ -588,7 +642,7 @@
   function drawChosen() {
     clearMap();
     const j = st.result && st.result.journeys[st.open];
-    if (!j || panel.hidden) return;
+    if (!j || panel.hidden || st.tab !== 'plan') return;
     const map = TT().map;
     layer = L.layerGroup().addTo(map);
     const all = [];

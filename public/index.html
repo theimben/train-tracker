@@ -38,11 +38,8 @@
 
     <nav class="tools" aria-label="Views">
       <button type="button" id="plan-open" class="tool">
-        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="3.5" cy="3.5" r="2" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="12.5" cy="12.5" r="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M5.5 3.5h4a3 3 0 0 1 0 6h-3a3 3 0 0 0 0 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" transform="translate(0 -3)"/></svg>
-        Plan</button>
-      <button type="button" id="routes-open" class="tool">
         <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13.5V5.2a2.2 2.2 0 0 1 4.4 0v5.6a2.2 2.2 0 0 0 4.4 0V2.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M9.8 4.3l2-2 2 2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        My routes</button>
+        Journeys</button>
       <button type="button" id="stats-open" class="tool">
         <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 14V9M6 14V4M10 14V7M14 14V2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
         Stats</button>
@@ -89,8 +86,13 @@
   <div id="map"></div>
 
   <aside id="panel" aria-label="Lines">
+    <div id="modes" class="modes" role="radiogroup" aria-label="What to show">
+      <button type="button" role="radio" data-mode="tube" aria-checked="true" title="Underground, Overground, Elizabeth line, DLR and trams">Tube</button>
+      <button type="button" role="radio" data-mode="rail" aria-checked="false">National Rail</button>
+      <button type="button" role="radio" data-mode="bus" aria-checked="false">Buses</button>
+    </div>
     <section class="lines-section">
-      <h2 class="h2-row">Lines
+      <h2 class="h2-row"><span id="lines-title">Lines</span>
         <span>
           <button type="button" id="lines-all" class="d-toggle">All</button>
           <button type="button" id="lines-none" class="d-toggle">None</button>
@@ -125,7 +127,7 @@
     </section>
     <p class="side-empty">Pick a train, station or line on the map to see its details here.</p>
     <div id="train" hidden></div>
-    <div id="plan" hidden aria-label="Journey planner"></div>
+    <div id="plan" hidden aria-label="Journeys"></div>
   </aside>
 
   <div id="replay" hidden>

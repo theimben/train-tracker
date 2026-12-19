@@ -345,6 +345,7 @@
     for (const e of trains.values()) if (trainLayer.hasLayer(e.marker)) shown++;
     const total = trains.size;
     const el = $('summary');
+    if (mode === 'bus') { el.textContent = busCount.toLocaleString(); el.title = ''; return; }
     el.innerHTML = `${shown.toLocaleString()}<small> of ${total.toLocaleString()}</small>`;
     el.title = summary && summary.running > summary.onMap
       ? `${(summary.running - summary.onMap).toLocaleString()} more are running but can't be placed `
@@ -763,6 +764,25 @@
 
   let shownLines = new Set();
   let busKick = null;   // set by the bus section: refetch which buses to show
+  let busCount = 0;     // buses drawn, for the header in bus mode
+
+  // ---- modes: Tube, National Rail, Buses ----
+  // Each mode is one network from the line list, with its own ticked lines:
+  // switching mode swaps which lines (and so which trains or buses) are on.
+  const MODES = {
+    tube: { net: 'Transport for London', title: 'Lines', find: 'Find a line or station, e.g. Victoria',
+      note: 'Showing only trains on the ticked lines.' },
+    rail: { net: 'National Rail', title: 'Lines', find: 'Find a line or station, e.g. Staines',
+      note: 'Showing only trains on the ticked lines.' },
+    bus: { net: 'Buses', title: 'Routes', find: 'Find a route, e.g. 73',
+      note: 'Showing only buses on the ticked routes.' },
+  };
+  const MODE_KEY = 'traintracker.mode', MODE_LINES_KEY = 'traintracker.modelines';
+  let mode = 'tube';
+  try { const m = localStorage.getItem(MODE_KEY); if (MODES[m]) mode = m; } catch { /* fine */ }
+  let modeLines = null;   // mode -> [line ids ticked in it]
+  try { modeLines = JSON.parse(localStorage.getItem(MODE_LINES_KEY) || 'null'); } catch { /* fine */ }
+  const modeNet = () => MODES[mode].net;
   let linesSaved = false;
   try {
     const saved = localStorage.getItem(LINES_KEY);
@@ -770,6 +790,9 @@
   } catch { /* fine */ }
   const rememberLines = () => {
     try { localStorage.setItem(LINES_KEY, JSON.stringify([...shownLines])); } catch { /* fine */ }
+    if (!modeLines) return;
+    modeLines[mode] = [...shownLines];
+    try { localStorage.setItem(MODE_LINES_KEY, JSON.stringify(modeLines)); } catch { /* fine */ }
   };
 
   // Pushed behind every train, both for drawing and for hit testing.
@@ -988,7 +1011,7 @@
   const netKey = net => `net:${net}`;
   const grpKey = (net, group) => `grp:${net}|${group}`;
 
-  const lineRows = () => [...$('lines').querySelectorAll('li.line')];
+  const lineRows = () => [...$('lines').querySelectorAll('li.line')].filter(li => li.dataset.net === modeNet());
   const query = () => $('line-filter').value.trim().toLowerCase();
   const matches = (li, q) => !q || li.dataset.find.includes(q);
 
@@ -1006,7 +1029,8 @@
   // by themselves, but any can still be folded shut; the search's own folds
   // are forgotten when the search changes, and the usual ones come back.
   let searchShut = new Set(), searchFor = '';
-  const isOpen = (key, q) => (q ? !searchShut.has(key) : openKeys.has(key));
+  // The mode's network is always open: its heading isn't shown, only its groups.
+  const isOpen = (key, q) => (key.startsWith('net:') ? true : q ? !searchShut.has(key) : openKeys.has(key));
   function applyLineFilter() {
     const q = query();
     if (q !== searchFor) { searchFor = q; searchShut = new Set(); }
@@ -1020,12 +1044,13 @@
         liveGrp.add(grpKey(li.dataset.net, li.dataset.group));
       }
     }
+    for (const li of $('lines').querySelectorAll('li[data-net]')) li.classList.toggle('offmode', li.dataset.net !== modeNet());
     for (const li of $('lines').querySelectorAll('li.net, li.grp')) {
       const isNet = li.classList.contains('net');
       const net = li.dataset.net, group = li.dataset.group;
+      if (net !== modeNet()) continue;
       const key = isNet ? netKey(net) : grpKey(net, group);
-      const show = isNet ? liveNet.has(net)
-        : liveGrp.has(key) && isOpen(netKey(net), q);
+      const show = isNet ? false : liveGrp.has(key);
       li.classList.toggle('hidden', !show);
       const tw = li.querySelector('.tw');
       if (tw) tw.setAttribute('aria-expanded', String(isOpen(key, q)));
@@ -1173,9 +1198,8 @@
     miniLines();
     // Always one line of text, so ticking boxes never moves the list.
     const note = $('lines-note');
-    if (note) note.textContent = anyLinesShown()
-      ? 'Showing only trains on the ticked lines.'
-      : 'No lines ticked, so no trains are shown.';
+    if (note) note.textContent = anyLinesShown() ? MODES[mode].note
+      : mode === 'bus' ? 'Tick a route to see its buses.' : 'No lines ticked, so no trains are shown.';
     refreshAll();
   }
 
@@ -1724,6 +1748,25 @@
     }
     try { localStorage.setItem(KNOWN_KEY, JSON.stringify(defs.map(d => d.id))); } catch { /* fine */ }
 
+    // Each mode's ticked lines. The first time, the lines ticked so far are
+    // shared out by network, and National Rail starts with every line on.
+    const netOf = new Map(defs.map(d => [d.id, d.network || 'National Rail']));
+    if (!modeLines) {
+      modeLines = {};
+      for (const [m, v] of Object.entries(MODES)) modeLines[m] = [...shownLines].filter(id => netOf.get(id) === v.net);
+      if (!modeLines.rail.length) modeLines.rail = defs.filter(d => netOf.get(d.id) === MODES.rail.net).map(d => d.id);
+    }
+    for (const m of Object.keys(MODES)) modeLines[m] = (modeLines[m] || []).filter(id => netOf.get(id) === MODES[m].net);
+    shownLines = new Set(modeLines[mode]);
+    rememberLines();
+    // London's bus routes are listed open the first time.
+    try {
+      if (!localStorage.getItem('traintracker.busgroup')) {
+        openKeys.add('grp:Buses|London buses'); rememberOpen();
+        localStorage.setItem('traintracker.busgroup', '1');
+      }
+    } catch { /* fine */ }
+
     // Network, then group, in the order they first appear in the data.
     const nets = [];
     const groupsOf = new Map();
@@ -1843,10 +1886,49 @@
     });
     $('lines-all').onclick = () => setAllLines(true);
     $('lines-none').onclick = () => setAllLines(false);
+    modesReady = true;
+    modeUi();
     applyLineFilter();
     linesChanged();
   }
   loadLines();
+
+  // ---- switching mode ----
+  let modesReady = false;
+  const LONDON = L.latLngBounds([51.28, -0.52], [51.70, 0.30]);
+  function modeUi() {
+    for (const b of document.querySelectorAll('#modes [data-mode]')) b.setAttribute('aria-checked', String(b.dataset.mode === mode));
+    const m = MODES[mode];
+    $('lines-title').textContent = m.title;
+    $('line-filter').placeholder = m.find;
+    document.body.dataset.mode = mode;
+    const kd = $('summary') && $('summary').closest('.kpi');
+    if (kd) kd.querySelector('dt').textContent = mode === 'bus' ? 'Buses on the map' : 'Trains on the map';
+  }
+  function setMode(m) {
+    if (!MODES[m] || m === mode) return;
+    if (!modesReady) { mode = m; modeUi(); return; }
+    const sel = selectedLine && lineObjs.get(selectedLine);
+    if (sel && (sel.def.network || 'National Rail') !== MODES[m].net) selectLine(null);
+    mode = m;
+    try { localStorage.setItem(MODE_KEY, m); } catch { /* fine */ }
+    const want = new Set(modeLines[m] || []);
+    for (const id of [...shownLines]) if (!want.has(id)) setLine(id, false);
+    for (const id of want) if (!shownLines.has(id)) setLine(id, true);
+    for (const cb of $('lines').querySelectorAll('li.line input')) cb.checked = shownLines.has(cb.value);
+    $('line-filter').value = '';
+    modeUi();
+    applyLineFilter();
+    linesChanged();
+    if (busKick) busKick();
+    $('lines').scrollTop = 0;
+    // London's modes go to London, close enough to tell trains or buses apart.
+    const z = map.getZoom(), inLondon = LONDON.contains(map.getCenter());
+    if (m === 'tube' && (!inLondon || z < 10)) map.setView([51.507, -0.125], 11);
+    if (m === 'bus' && (!inLondon || z < 12)) map.setView(inLondon ? map.getCenter() : [51.507, -0.125], 13);
+  }
+  for (const b of document.querySelectorAll('#modes [data-mode]')) b.addEventListener('click', () => setMode(b.dataset.mode));
+  modeUi();
 
   // ---------- the key, bottom right ----------
   const KEY_OPEN = 'traintracker.key';
@@ -2159,6 +2241,8 @@
 
   // For the stats page: find a train, zoom in on it and follow it.
   window.trainTracker = {
+    mode: () => mode,
+    setMode: m => setMode(m),
     openStation: names => openStation(names),
     focusTrain(id) {
       const entry = trains.get(id);
@@ -2410,7 +2494,7 @@
     }
     return ids;
   }
-  function clearBuses() { busLayer.clearLayers(); busMarks.clear(); }
+  function clearBuses() { busLayer.clearLayers(); busMarks.clear(); busCount = 0; updateCounts(); }
   async function loadBuses() {
     clearTimeout(busTimer);
     const all = wantedBusRoutes();
@@ -2446,6 +2530,7 @@
       m.setTooltipContent(busTip(x));
     }
     for (const [id, m] of busMarks) if (!seen.has(id)) { busLayer.removeLayer(m); busMarks.delete(id); }
+    busCount = busMarks.size; updateCounts();
   }
   // Ticking or unticking several routes at once: one fetch.
   let busSoon = null;

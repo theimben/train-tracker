@@ -852,9 +852,8 @@
           if (!window.trainPlanner) return;
           b.disabled = true; b.textContent = 'Adding…';
           await window.trainPlanner.add(from, to, help.querySelector('[data-time]').value || '08:00');
-          help.hidden = true;
-          form.reset();
-          render();
+          close();
+          window.trainPlanner.show('mine');
         };
         for (const b of help.querySelectorAll('[data-leg]')) {
           b.onclick = async () => {
@@ -884,32 +883,6 @@
         await load();
       } catch { msg.textContent = 'Could not reach the server.'; }
     };
-
-    // Whole journeys (National Rail and TfL), watched by the journey planner.
-    const TP = window.trainPlanner;
-    if (TP && TP.list().length) {
-      const wj = document.createElement('section');
-      wj.className = 'st-card st-whole-list';
-      const draw = () => {
-        wj.innerHTML = `<header><div><h3>Whole journeys</h3><p>Checked before you leave for delays, cancellations, line closures, strikes and
-            engineering works. Alerts go to each journey's ntfy topic (set it up in the planner).</p></div></header>
-          ${TP.list().map(c => `<div class="st-wj">
-            <div class="st-wj-head"><b>${esc(c.from)} → ${esc(c.to)}</b>
-              <span>${c.trips && c.trips.out ? esc(c.trips.out.label || c.trips.out.time) : ''}${c.trips && c.trips.back ? `, back ${esc(c.trips.back.label || c.trips.back.time)}` : ''}, ${esc(TP.daysWords(c.days))}</span>
-              <span class="st-wj-btns"><button type="button" class="st-mini" data-open="${esc(c.id)}">Open in planner</button>
-              <button type="button" class="st-mini" data-del="${esc(c.id)}">Stop tracking</button></span></div>
-            <div class="st-wj-status">${TP.statusHtml(c)}</div>
-          </div>`).join('')}`;
-        for (const b of wj.querySelectorAll('[data-open]')) b.onclick = () => { close(); TP.openTrip(b.dataset.open, 'out'); };
-        for (const b of wj.querySelectorAll('[data-del]')) b.onclick = async () => { await TP.remove(b.dataset.del); render(); };
-        for (const b of wj.querySelectorAll('[data-alt]')) {
-          b.onclick = () => { const [id, dir] = b.dataset.alt.split('|'); close(); TP.showAlt(id, dir); };
-        }
-      };
-      draw();
-      el.appendChild(wj);
-      TP.refresh().then(() => { if (wj.isConnected) draw(); });
-    }
 
     // Phone alerts, through the free ntfy app.
     const al = document.createElement('section');
@@ -1105,7 +1078,7 @@
     load2();
   }
 
-  const TABS = { overview: ['Network', renderOverview], operators: ['Operators', renderOperators], london: ['London lines', renderLondon], journeys: ['Journeys', renderJourneys] };
+  const TABS = { overview: ['Network', renderOverview], operators: ['Operators', renderOperators], london: ['London lines', renderLondon], journeys: ['Daily journeys', renderJourneys] };
   // "My routes" is its own view, opened from the header.
   let routesOnly = false;
 
@@ -1115,7 +1088,7 @@
     hideTip();
     for (const b of overlay.querySelectorAll('.st-tabs button')) b.setAttribute('aria-selected', String(b.dataset.tab === tab));
     overlay.querySelector('.st-tabs').hidden = routesOnly;
-    $('st-title').textContent = routesOnly ? 'My routes' : 'Network stats';
+    $('st-title').textContent = routesOnly ? 'Punctuality records' : 'Network stats';
     if (!data) { body.appendChild(empty('Loading…')); return; }
     $('st-updated').textContent = `Updated ${hhmm(data.now.at)}`;
     if (routesOnly) renderRoutes(body);
@@ -1136,8 +1109,17 @@
     $('st-content').scrollTop = sc;
   }
 
+  // Stats follow the map's mode: London's tab in Tube mode, the national
+  // overview otherwise (until someone picks a tab themselves).
+  let statsMode = null;
   function open(routes = false) {
     routesOnly = routes === true;
+    const m = window.trainTracker && window.trainTracker.mode && window.trainTracker.mode();
+    if (m && m !== statsMode) {
+      if (m === 'tube' && TABS.london) tab = 'london';
+      else if (tab === 'london') tab = 'overview';
+      statsMode = m;
+    }
     overlay.hidden = false;
     document.body.classList.add('stats-open');
     render();
@@ -1166,6 +1148,7 @@
   try { const t = localStorage.getItem('traintracker.statsTab'); if (TABS[t]) tab = t; } catch { /* fine */ }
   $('stats-open').onclick = () => open(false);
   if ($('routes-open')) $('routes-open').onclick = () => open(true);
+  window.trainStats = { openRecords: () => open(true), open: () => open() };
   $('st-close').onclick = close;
   addEventListener('keydown', e => { if (e.key === 'Escape' && !overlay.hidden) close(); });
   let rz = null;
