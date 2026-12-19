@@ -1631,7 +1631,7 @@
     const heading = (cls, net, group, label) => `
       <li class="${cls}" data-net="${esc(net)}"${group ? ` data-group="${esc(group)}"` : ''}>
         <button type="button" class="tw" aria-expanded="false" aria-label="Show or hide ${esc(label)}"></button>
-        <label><input type="checkbox" data-scope="${cls === 'net' ? 'net' : 'group'}"><span>${esc(label)}</span></label>
+        <span class="hd"><input type="checkbox" data-scope="${cls === 'net' ? 'net' : 'group'}" aria-label="Show every line in ${esc(label)}"><button type="button" class="hd-name">${esc(label)}</button></span>
         <span class="n"></span>
       </li>`;
     let html = '';
@@ -1669,8 +1669,10 @@
     });
 
     // Folding a heading open or shut.
+    // The arrow, the heading's name or its count fold it; only the
+    // checkbox ticks the lines under it.
     $('lines').addEventListener('click', e => {
-      const tw = e.target.closest('.tw');
+      const tw = e.target.closest('.tw, .hd-name, li.net > .n, li.grp > .n');
       if (!tw) return;
       const li = tw.closest('li');
       const key = li.classList.contains('net') ? netKey(li.dataset.net)

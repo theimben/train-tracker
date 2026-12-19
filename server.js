@@ -259,7 +259,8 @@ stats.rtppm = rtppm;
 const replay = new Replay({ dir: path.join(__dirname, 'data', 'state', 'replay'), log });
 setInterval(() => { try { replay.frame(statsTrains()); } catch (e) { log.error(`replay: ${e.message}`); } }, 60 * 1000);
 stats.siteUrl = process.env.SITE_URL || '';
-const planner = new Planner({ stats, getDarwin: () => stores.darwin, typical, numbatLinks, log });
+const planner = new Planner({ stats, getDarwin: () => stores.darwin, typical, numbatLinks, log,
+  tflStations: () => (stores.tube ? stores.tube.lineDefs().flatMap(d => d.stations || []) : []) });
 const commutes = new CommuteWatch({ file: path.join(__dirname, 'data', 'state', 'commutes.json'), planner,
   siteUrl: process.env.SITE_URL || '', reasons: reasons.data, log });
 setTimeout(() => stats.sample(statsTrains(), stores.darwin), 60 * 1000);

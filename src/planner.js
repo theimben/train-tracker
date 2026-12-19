@@ -17,8 +17,14 @@ const SEARCH = 'https://api.tfl.gov.uk/StopPoint/Search';
 const MODES = 'national-rail,tube,dlr,overground,elizabeth-line,tram';
 const UA = 'uk-train-tracker (github.com/theimben/train-tracker)';
 
-async function getJson(url, ms = 15000) {
+async function getJson(url, ms = 15000, tries = 2) {
   const r = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'application/json' }, signal: AbortSignal.timeout(ms) });
+  // TfL limits requests without a key; the rest of the server uses some
+  // of that allowance, so wait a moment and try again once.
+  if (r.status === 429 && tries > 1) {
+    await new Promise(res => setTimeout(res, 2500));
+    return getJson(url, ms, tries - 1);
+  }
   // 300 is TfL asking which of several places was meant: still JSON.
   if (!r.ok && r.status !== 300) { const e = new Error(`TfL answered ${r.status}`); e.status = r.status; throw e; }
   return { status: r.status, body: await r.json() };
@@ -49,12 +55,14 @@ const cleanName = s => String(s || '')
 const TFL_LINE_MODES = new Set(['tube', 'dlr', 'overground', 'elizabeth-line']);
 
 class Planner {
-  constructor({ stats, getDarwin, typical, numbatLinks, log = console }) {
+  constructor({ stats, getDarwin, typical, numbatLinks, tflStations = () => [], log = console }) {
     this.stats = stats;
+    this.tflStations = tflStations;   // [[name, lat, lon]] for TfL's own stations
     this.getDarwin = getDarwin;
     this.typical = typical;
     this.links = numbatLinks;
-    this.log = log;
+    // The server's logger has no warn; fall back to error.
+    this.log = { ...log, warn: (log.warn || log.error || console.warn).bind(log) };
     this.places = new Map();   // typed name -> { id, name } (or null for no match)
     this.cache = new Map();    // url -> { at, value }
   }
@@ -93,13 +101,19 @@ class Planner {
         else hit = null;
       }
     } catch (e) { this.log.warn(`[planner] search ${name}: ${e.message}`); }
-    // A National Rail station TfL does not know by name: its position.
+    // Not found (or TfL busy): the station's position from our own lists.
+    // TfL's planner works from a position too, with a short walk added.
     if (!hit) {
-      const st = (this.stats.stations || []).find(s => s[0].toLowerCase() === k);
-      if (st) hit = { id: `${st[1].toFixed(5)},${st[2].toFixed(5)}`, name: st[0] };
+      const plain = s => s.toLowerCase().replace(/\s*\([^)]*\)/g, '').replace(/[^a-z0-9]/g, '');
+      const st = (this.stats.stations || []).find(s => plain(s[0]) === plain(name))
+        || (this.tflStations() || []).find(s => plain(s[0]) === plain(name));
+      if (st) {
+        // Not remembered: next time TfL's search may answer properly.
+        return { id: `${(+st[1]).toFixed(5)},${(+st[2]).toFixed(5)}`, name: st[0] };
+      }
     }
     if (this.places.size > 2000) this.places.clear();
-    this.places.set(k, hit);
+    if (hit) this.places.set(k, hit);
     return hit;
   }
 
