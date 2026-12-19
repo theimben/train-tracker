@@ -720,6 +720,7 @@ class DarwinStore {
       const A = line[a], B = line[b];
       const at = secs => (secs == null ? null : ssdToEpoch(t.ssd, secs));
       out.push({
+        id: `${this.tag}:${t.rid}`,
         rid: t.rid,
         hc: t.hc,
         toc: t.tocName || t.toc,

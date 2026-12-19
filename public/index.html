@@ -37,6 +37,9 @@
     </dl>
 
     <nav class="tools" aria-label="Views">
+      <button type="button" id="plan-open" class="tool">
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="3.5" cy="3.5" r="2" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="12.5" cy="12.5" r="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M5.5 3.5h4a3 3 0 0 1 0 6h-3a3 3 0 0 0 0 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" transform="translate(0 -3)"/></svg>
+        Plan</button>
       <button type="button" id="stats-open" class="tool">
         <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 14V9M6 14V4M10 14V7M14 14V2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
         Stats</button>
@@ -118,6 +121,7 @@
     </section>
     <p class="side-empty">Pick a train, station or line on the map to see its details here.</p>
     <div id="train" hidden></div>
+    <div id="plan" hidden aria-label="Journey planner"></div>
   </aside>
 
   <div id="replay" hidden>
@@ -153,5 +157,6 @@
   <script src="/maplibre/leaflet-maplibre-gl.js"></script>
   <script src="/app.js"></script>
   <script src="/stats.js"></script>
+  <script src="/plan.js"></script>
 </body>
 </html>

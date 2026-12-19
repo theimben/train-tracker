@@ -2040,10 +2040,20 @@
     openStation: names => openStation(names),
     focusTrain(id) {
       const entry = trains.get(id);
-      if (!entry) return;
+      if (!entry) return false;
       select(id);
       map.setView(position(entry, now()), Math.max(map.getZoom(), 15));
       follow(id);
+      return true;
+    },
+    hasTrain: id => trains.has(id),
+    // For the journey planner.
+    map, lift, busyLevel, BUSY,
+    closeDetails() {
+      closeStation();
+      if (selectedId) select(null);
+      if (selectedLine) selectLine(null);
+      trainPanel.hidden = true;
     },
   };
 

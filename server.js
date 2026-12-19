@@ -36,6 +36,7 @@ const { Lines } = require('./src/lines');
 const { TubeStore } = require('./src/tube');
 const { NumbatLinks } = require('./src/numbat-links');
 const numbatLinks = new NumbatLinks();   // TfL's typical people per train, by link
+const { Planner } = require('./src/planner');
 const { lineInfo, wikiMisses } = require('./src/line-info');
 
 try { process.loadEnvFile(path.join(__dirname, '.env')); } catch { /* no .env – fine in demo mode */ }
@@ -256,6 +257,7 @@ stats.rtppm = rtppm;
 const replay = new Replay({ dir: path.join(__dirname, 'data', 'state', 'replay'), log });
 setInterval(() => { try { replay.frame(statsTrains()); } catch (e) { log.error(`replay: ${e.message}`); } }, 60 * 1000);
 stats.siteUrl = process.env.SITE_URL || '';
+const planner = new Planner({ stats, getDarwin: () => stores.darwin, typical, numbatLinks, log });
 setTimeout(() => stats.sample(statsTrains(), stores.darwin), 60 * 1000);
 setInterval(() => stats.sample(statsTrains(), stores.darwin), Stats.SAMPLE_MS);
 setInterval(() => stats.trackRoutes(stores.darwin), 60 * 1000);
@@ -623,6 +625,20 @@ const server = http.createServer((req, res) => {
       res.end(JSON.stringify(out));
     }).catch(e => { res.writeHead(500); res.end(JSON.stringify({ error: e.message })); });
     return;
+  }
+  if (p === '/api/plan') {
+    const q = url.searchParams;
+    planner.plan({ from: q.get('from'), to: q.get('to'), date: q.get('date'), time: q.get('time'), arrive: q.get('arrive') === '1' })
+      .then(out => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(out)); })
+      .catch(e => { res.writeHead(502, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: `The journey planner did not answer (${e.message}). Try again in a moment.` })); });
+    return;
+  }
+  if (p === '/api/plan/places') {
+    // Every National Rail station plus the TfL stations, for suggestions.
+    const names = new Set(stats.stationNames());
+    for (const d of stores.tube ? stores.tube.lineDefs() : []) for (const st of d.stations || []) if (st[0]) names.add(String(st[0]).replace(/\s+(?:Underground|DLR|Rail|Overground|Elizabeth line|Tram)\s+(?:Station|Stop)$/i, '').replace(/\s+(?:Station|Stop)$/i, ''));
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=3600' });
+    return res.end(JSON.stringify([...names].sort((a, b) => a.localeCompare(b))));
   }
   if (p === '/api/stations') {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=86400' });

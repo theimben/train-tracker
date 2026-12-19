@@ -37,6 +37,7 @@ class TypicalLoading {
     this.ops = {};          // op -> { period, imported, rows, services }
     this.index = new Map(); // "UID|day" -> { TIPLOC: [pct, readings] }
     this.byHc = new Map();  // "HC|day|TIPLOC" -> [[minute, pct, readings], ...]
+    this.byStop = new Map(); // "day|TIPLOC" -> [[minute, HC, pct, readings], ...] for finding a train by time
     this.version = 0;
     this.loadAll();
   }
@@ -59,7 +60,46 @@ class TypicalLoading {
         }
       } catch (e) { this.log.error(`loading ${f}: ${e.message}`); }
     }
+    // The other way round, for the journey planner, which knows where and
+    // when a train leaves but not its headcode.
+    this.byStop = new Map();
+    for (const [k, list] of this.byHc) {
+      const [hc, day, tpl] = k.split('|');
+      const sk = `${day}|${tpl}`;
+      if (!this.byStop.has(sk)) this.byStop.set(sk, []);
+      for (const [m, pct, n] of list) this.byStop.get(sk).push([m, hc, pct, n]);
+    }
     this.version++;
+  }
+
+  // The train usually leaving one of `tpls` at about `depMin` on weekday
+  // `day`, and how full it is along the way: the departure figure, and the
+  // busiest of the stops in `along` (in calling order) before `arrMin`.
+  // Matched on time within a few minutes, since the files are a timetable
+  // or two old. Null if nothing is close enough.
+  findTrain({ day, tpls, depMin, along = [], arrMin = null, tol = 4 }) {
+    if (!this.byStop.size || !Number.isFinite(depMin)) return null;
+    let best = null, bd = tol + 1;
+    for (const t of tpls) {
+      for (const [m, hc, pct, n] of this.byStop.get(`${day}|${t}`) || []) {
+        const d = Math.abs(m - depMin);
+        if (d < bd) { bd = d; best = { hc, m, pct, n, tpl: t }; }
+      }
+    }
+    if (!best) return null;
+    // The same train further along: each stop's figure is how full it is
+    // leaving there, so the last stop (where everyone gets off) is not asked.
+    let peak = { pct: best.pct, tpl: best.tpl, i: 0 };
+    const end = Number.isFinite(arrMin) ? arrMin + tol : best.m + 240;
+    along.forEach((stopTpls, i) => {
+      for (const t of stopTpls) {
+        for (const [m, pct] of this.byHc.get(`${best.hc}|${day}|${t}`) || []) {
+          if (m < best.m || m > end) continue;
+          if (pct > peak.pct) peak = { pct, tpl: t, i: i + 1 };
+        }
+      }
+    });
+    return { hc: best.hc, pct: best.pct, n: best.n, offBy: bd, peak };
   }
 
   // How full a train usually is leaving one of `tpls` on weekday `day`
