@@ -13,7 +13,7 @@
 // API keys set through the admin endpoint live in data/state/keys.json
 // (never in the repository); the environment wins where both are set.
 const KEYS_FILE = require('path').join(__dirname, 'data', 'state', 'keys.json');
-const KEY_NAMES = ['TFL_APP_KEY', 'BODS_API_KEY'];
+const KEY_NAMES = ['TFL_APP_KEY', 'BODS_API_KEY', 'BREVO_API_KEY', 'EMAIL_FROM'];
 try {
   const saved = JSON.parse(require('fs').readFileSync(KEYS_FILE, 'utf8'));
   for (const k of KEY_NAMES) if (saved[k] && !process.env[k]) process.env[k] = saved[k];
@@ -61,6 +61,8 @@ const { NumbatLinks } = require('./src/numbat-links');
 const numbatLinks = new NumbatLinks();   // TfL's typical people per train, by link
 const { Planner } = require('./src/planner');
 const { CommuteWatch } = require('./src/commute');
+const { Accounts } = require('./src/accounts');
+const { Mailer } = require('./src/mailer');
 const { DailyJourneys } = require('./src/journeys');
 const { Buses } = require('./src/buses');
 const { BusRoutes } = require('./src/busroutes');
@@ -297,8 +299,86 @@ const busRoutes = new BusRoutes({ dir: path.join(__dirname, 'data', 'state', 'bu
 if (!DEMO) busRoutes.list().catch(() => {});
 const planner = new Planner({ stats, getDarwin: () => stores.darwin, typical, numbatLinks, log, disruptions,
   tflStations: () => (stores.tube ? stores.tube.lineDefs().flatMap(d => d.stations || []) : []) });
+const accounts = new Accounts({ file: path.join(__dirname, 'data', 'state', 'accounts.json'), log });
+const mailer = new Mailer({ log });
 const commutes = new CommuteWatch({ file: path.join(__dirname, 'data', 'state', 'commutes.json'), planner, disruptions,
-  siteUrl: process.env.SITE_URL || '', reasons: reasons.data, log });
+  siteUrl: process.env.SITE_URL || '', reasons: reasons.data, accounts, mailer, log });
+
+// ---- accounts: the signed-in user, from the session cookie ----
+const SESSION_COOKIE = 'tt_session';
+function cookieOf(req, name) {
+  for (const part of String(req.headers.cookie || '').split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0 && part.slice(0, i).trim() === name) return decodeURIComponent(part.slice(i + 1).trim());
+  }
+  return null;
+}
+const userOf = req => accounts.userFor(cookieOf(req, SESSION_COOKIE));
+const sessionCookie = (token, maxAge) => `${SESSION_COOKIE}=${token ? encodeURIComponent(token) : ''}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}`
+  + (process.env.SECURE_COOKIES === '1' ? '; Secure' : '');
+const clientIp = req => String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || '';
+// Changes only from this site's own pages: another site can't make a
+// signed-in browser change someone's account.
+function sameOrigin(req) {
+  const o = req.headers.origin || req.headers.referer;
+  if (!o) return true;
+  try { return new URL(o).host === req.headers.host; } catch { return false; }
+}
+function readJson(req, max = 4000) {
+  return new Promise(resolve => {
+    let body = '', big = false;
+    req.on('data', c => { body += c; if (body.length > max) { big = true; req.destroy(); } });
+    req.on('end', () => { if (big) return resolve(null); try { resolve(JSON.parse(body || '{}')); } catch { resolve(null); } });
+    req.on('error', () => resolve(null));
+  });
+}
+const sendJson = (res, status, obj, headers = {}) => {
+  res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers });
+  res.end(JSON.stringify(obj));
+};
+const meOut = u => (u ? { ...accounts.view(u), emailReady: mailer.ready } : null);
+
+async function handleAuth(req, res, p) {
+  if (req.method !== 'GET' && !sameOrigin(req)) return sendJson(res, 403, { error: 'Not allowed from another site.' });
+  const user = userOf(req);
+  if (p === '/api/auth/me') return sendJson(res, 200, { user: meOut(user), emailReady: mailer.ready });
+  if (req.method !== 'POST' && req.method !== 'DELETE') return sendJson(res, 405, { error: 'Use POST' });
+  const b = await readJson(req);
+  if (!b) return sendJson(res, 400, { error: 'Could not read that.' });
+  if (p === '/api/auth/register' || p === '/api/auth/login') {
+    const out = p === '/api/auth/register' ? accounts.register(b.email, b.password, clientIp(req)) : accounts.login(b.email, b.password, clientIp(req));
+    if (out.error) return sendJson(res, out.status || 400, { error: out.error });
+    // Journeys saved on this device before signing in become the account's.
+    const u = accounts.get(out.user.id);
+    for (const id of Array.isArray(b.claim) ? b.claim.slice(0, 50) : []) {
+      const c = commutes.list.get(String(id));
+      if (c && !c.owner) commutes.upsert({ id: c.id }, u);
+    }
+    return sendJson(res, 200, { user: meOut(u) }, { 'Set-Cookie': sessionCookie(out.token, 30 * 86400) });
+  }
+  if (p === '/api/auth/logout') {
+    accounts.logout(cookieOf(req, SESSION_COOKIE));
+    return sendJson(res, 200, { ok: true }, { 'Set-Cookie': sessionCookie('', 0) });
+  }
+  if (!user) return sendJson(res, 401, { error: 'Sign in first.' });
+  if (p === '/api/auth/prefs') {
+    const out = accounts.setPrefs(user.id, b);
+    return sendJson(res, out.error ? out.status : 200, out.error ? { error: out.error } : { user: meOut(user) });
+  }
+  if (p === '/api/auth/password') {
+    const out = accounts.changePassword(user.id, b.current, b.next);
+    if (out.error) return sendJson(res, out.status || 400, { error: out.error });
+    return sendJson(res, 200, { ok: true }, { 'Set-Cookie': sessionCookie(out.token, 30 * 86400) });
+  }
+  if (p === '/api/auth/test') return sendJson(res, 200, await commutes.testUser(user));
+  if (p === '/api/auth/account' && req.method === 'DELETE') {
+    const out = accounts.remove(user.id, b.password);
+    if (out.error) return sendJson(res, out.status || 400, { error: out.error });
+    commutes.removeOwner(user.id);
+    return sendJson(res, 200, { ok: true }, { 'Set-Cookie': sessionCookie('', 0) });
+  }
+  return sendJson(res, 404, { error: 'No such thing' });
+}
 setTimeout(() => stats.sample(statsTrains(), stores.darwin), 60 * 1000);
 setInterval(() => stats.sample(statsTrains(), stores.darwin), Stats.SAMPLE_MS);
 // Train journeys by line, counted once each per day.
@@ -605,10 +685,13 @@ const server = http.createServer((req, res) => {
       const set = [];
       for (const k of KEY_NAMES) {
         const v = typeof given[k] === 'string' ? given[k].trim() : null;
-        if (!v || !/^[A-Za-z0-9_-]{8,128}$/.test(v)) continue;
+        const ok = k === 'EMAIL_FROM' ? /^[^\s@<>]{1,64}@[^\s@<>]+\.[a-z]{2,}$/i.test(v || '') : /^[A-Za-z0-9_-]{8,128}$/.test(v || '');
+        if (!v || !ok) continue;
         saved[k] = v; process.env[k] = v; set.push(k);
       }
       if (set.includes('BODS_API_KEY')) buses.setKey(process.env.BODS_API_KEY);
+      if (set.includes('BREVO_API_KEY')) mailer.setKey(process.env.BREVO_API_KEY);
+      if (set.includes('EMAIL_FROM')) mailer.setFrom(process.env.EMAIL_FROM);
       fs.mkdirSync(path.dirname(KEYS_FILE), { recursive: true });
       fs.writeFileSync(KEYS_FILE, JSON.stringify(saved), { mode: 0o600 });
       res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -798,14 +881,24 @@ const server = http.createServer((req, res) => {
       .catch(e => { res.writeHead(502, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: `The journey planner did not answer (${e.message}). Try again in a moment.` })); });
     return;
   }
+  if (p.startsWith('/api/auth/')) {
+    handleAuth(req, res, p).catch(e => sendJson(res, 500, { error: e.message }));
+    return;
+  }
   if (p === '/api/commute') {
     const id = url.searchParams.get('id');
+    const user = userOf(req);
+    if (req.method !== 'GET' && !sameOrigin(req)) return sendJson(res, 403, { error: 'Not allowed from another site.' });
+    // A signed-in user's journeys.
+    if (req.method === 'GET' && url.searchParams.get('mine') === '1') {
+      return sendJson(res, user ? 200 : 401, user ? { journeys: commutes.listFor(user.id) } : { error: 'Sign in first.' });
+    }
     if (req.method === 'POST') {
       let body = '';
       req.on('data', c => { body += c; if (body.length > 4000) req.destroy(); });
       req.on('end', () => {
         let out;
-        try { out = commutes.upsert(JSON.parse(body || '{}')); } catch { out = { error: 'Could not read that commute.' }; }
+        try { out = commutes.upsert(JSON.parse(body || '{}'), user); } catch { out = { error: 'Could not read that commute.' }; }
         // Notifications link back to the site as it was reached.
         if (!commutes.siteUrl && req.headers.host) commutes.siteUrl = `http://${req.headers.host}`;
         res.writeHead(out.error ? 400 : 200, { 'Content-Type': 'application/json' });
@@ -814,23 +907,24 @@ const server = http.createServer((req, res) => {
       return;
     }
     if (req.method === 'DELETE') {
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      return res.end(JSON.stringify(commutes.remove(id)));
+      const out = commutes.remove(id, user);
+      return sendJson(res, out.error ? 403 : 200, out);
     }
-    const c = commutes.get(id);
+    const c = commutes.get(id, user);
     res.writeHead(c ? 200 : 404, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify(c || { error: 'No such commute' }));
   }
   if (p === '/api/commute/status') {
-    commutes.status(url.searchParams.get('id')).then(out => {
+    commutes.status(url.searchParams.get('id'), Date.now(), userOf(req)).then(out => {
       res.writeHead(out.error ? 404 : 200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(out));
     }).catch(e => { res.writeHead(502, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: e.message })); });
     return;
   }
   if (p === '/api/commute/test' && req.method === 'POST') {
-    commutes.test(url.searchParams.get('id')).then(out => {
-      res.writeHead(out.ok ? 200 : 502, { 'Content-Type': 'application/json' });
+    commutes.test(url.searchParams.get('id'), userOf(req)).then(out => {
+      const ok = out.ok || (out.ntfy && out.ntfy.ok) || (out.email && out.email.ok);
+      res.writeHead(ok ? 200 : 502, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(out));
     });
     return;

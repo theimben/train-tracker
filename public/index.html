@@ -40,6 +40,9 @@
       <button type="button" id="plan-open" class="tool">
         <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13.5V5.2a2.2 2.2 0 0 1 4.4 0v5.6a2.2 2.2 0 0 0 4.4 0V2.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M9.8 4.3l2-2 2 2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
         Journeys</button>
+      <button type="button" id="account-open" class="tool" aria-expanded="false" aria-controls="account">
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="5.2" r="2.8" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 14.2c.6-2.9 2.8-4.4 5.5-4.4s4.9 1.5 5.5 4.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        <span>Sign in</span></button>
       <button type="button" id="stats-open" class="tool">
         <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 14V9M6 14V4M10 14V7M14 14V2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
         Stats</button>
@@ -128,6 +131,7 @@
     <p class="side-empty">Pick a train, station or line on the map to see its details here.</p>
     <div id="train" hidden></div>
     <div id="plan" hidden aria-label="Journeys"></div>
+    <div id="account" hidden aria-label="Account"></div>
   </aside>
 
   <div id="replay" hidden>
@@ -164,5 +168,6 @@
   <script src="/app.js"></script>
   <script src="/stats.js"></script>
   <script src="/plan.js"></script>
+  <script src="/account.js"></script>
 </body>
 </html>

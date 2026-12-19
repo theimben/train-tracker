@@ -71,7 +71,9 @@ const minsDiff = (a, b) => {
 };
 
 class CommuteWatch {
-  constructor({ file, planner, disruptions = null, siteUrl = '', reasons = null, log = console }) {
+  constructor({ file, planner, disruptions = null, siteUrl = '', reasons = null, accounts = null, mailer = null, log = console }) {
+    this.accounts = accounts;
+    this.mailer = mailer;
     this.disruptions = disruptions;
     this.file = file;
     this.planner = planner;
@@ -103,10 +105,15 @@ class CommuteWatch {
 
   // Make or update a commute from what the app sends. Returns it, with its
   // id and notification topic.
-  upsert(body) {
+  // With a signed-in user, the journey becomes theirs (one saved on a device
+  // before they registered is claimed); one that belongs to someone else
+  // can't be changed.
+  upsert(body, user = null) {
     const b = body || {};
     let c = b.id && this.list.get(String(b.id));
+    if (c && c.owner && (!user || c.owner !== user.id)) c = null;
     if (!c) {
+      if (user && this.listFor(user.id).length >= 50) return { error: 'You can save up to 50 journeys.' };
       if (this.list.size >= MAX_COMMUTES) return { error: 'Too many commutes on this server.' };
       c = { id: crypto.randomBytes(9).toString('hex'), topic: `uk-commute-${crypto.randomBytes(9).toString('hex')}`, created: Date.now() };
     }
@@ -129,23 +136,38 @@ class CommuteWatch {
       if (t === null) delete c.trips[dir];
       else if (t && isHm(t.time)) c.trips[dir] = { time: t.time, sig: t.sig ? str(t.sig, 600) : null, label: t.label ? str(t.label, 120) : null };
     }
+    if (user && !c.owner) c.owner = user.id;
     this.list.set(c.id, c);
     this.save();
     return this.view(c);
   }
 
-  remove(id) {
-    const ok = this.list.delete(String(id));
-    if (ok) this.save();
-    return { ok };
+  // Whether someone may see or change a journey: its owner, or for one with
+  // no owner, anyone who has its id.
+  allowed(c, user) { return !!c && (!c.owner || (user && user.id === c.owner)); }
+
+  remove(id, user = null) {
+    const c = this.list.get(String(id));
+    if (!c) return { ok: false };
+    if (!this.allowed(c, user)) return { error: 'That journey belongs to another account.' };
+    this.list.delete(c.id);
+    this.save();
+    return { ok: true };
   }
+  removeOwner(userId) {
+    let n = 0;
+    for (const [id, c] of this.list) if (c.owner === userId) { this.list.delete(id); n++; }
+    if (n) this.save();
+    return n;
+  }
+  listFor(userId) { return [...this.list.values()].filter(c => c.owner === userId).map(c => this.view(c)); }
 
   view(c) {
-    return { id: c.id, topic: c.topic, from: c.from, to: c.to, days: c.days, lead: c.lead, busy: c.busy,
-      allClear: c.allClear, alerts: c.alerts, buses: c.buses, trips: c.trips };
+    return { id: c.id, topic: c.owner ? null : c.topic, owned: !!c.owner, from: c.from, to: c.to, days: c.days, lead: c.lead, busy: c.busy,
+      allClear: c.allClear, alerts: c.alerts, buses: c.buses, trips: c.trips, created: c.created };
   }
 
-  get(id) { const c = this.list.get(String(id)); return c ? this.view(c) : null; }
+  get(id, user = null) { const c = this.list.get(String(id)); return this.allowed(c, user) ? this.view(c) : null; }
 
   // The next time each trip runs: today if it has not left yet, otherwise
   // the next travel day.
@@ -298,7 +320,7 @@ class CommuteWatch {
         const run = this.nextRun(c, dir, now);
         if (!run) continue;
         const at = londonEpoch(run.date, run.time);
-        if (evening && c.alerts !== false && run.date === ymd(now + 86400e3) && !this.sent[`${c.id}|${run.date}|${dir}|ahead`]) {
+        if (evening && c.alerts !== false && this.wants(c, 'ahead') && run.date === ymd(now + 86400e3) && !this.sent[`${c.id}|${run.date}|${dir}|ahead`]) {
           try {
             const r = await this.evaluate(c, dir, run.date, now);
             if (!r.error) await this.aheadAlert(c, r, now);
@@ -331,35 +353,35 @@ class CommuteWatch {
       return w ? ` ${w.replace(/^This (train|service) has been /i, '').replace(/^./, x => x.toUpperCase())}.` : '';
     };
     const link = this.siteUrl ? `${this.siteUrl.replace(/\/$/, '')}/?plan=${encodeURIComponent(`${r.from}|${r.to}|${r.date}|${r.time}`)}` : null;
-    const send = (title, body, tags, priority) => this.notify(c.topic, title, body, tags, priority, link);
+    const send = (title, body, tags, priority, kind) => this.deliver(c, kind, title, body, tags, priority, link);
 
     const conn = r.issues.some(i => i.kind === 'connection');
     for (const i of r.issues) {
       // A late train that breaks a connection: one message, about the connection.
       if (i.kind === 'late' && conn) continue;
       if (i.kind === 'cancelled' && once('cancelled')) {
-        await send(`Cancelled: your ${usualName}`, `${i.text}.${reason(i)}\n${altText || 'There is no quicker alternative in the planner: check the app before you leave.'}`, 'x', 'high');
-      } else if (i.kind === 'late' && once(`late${i.band}`)) {
-        await send(`${i.late} min late: your ${usualName}`, `${i.text}.${reason(i)}\n${altText || "It's still your quickest way."}`, 'warning', i.band >= 15 ? 'high' : 'default');
+        await send(`Cancelled: your ${usualName}`, `${i.text}.${reason(i)}\n${altText || 'There is no quicker alternative in the planner: check the app before you leave.'}`, 'x', 'high', 'cancelled');
+      } else if (i.kind === 'late' && this.lateEnough(c, i.late) && once(`late${i.band}`)) {
+        await send(`${i.late} min late: your ${usualName}`, `${i.text}.${reason(i)}\n${altText || "It's still your quickest way."}`, 'warning', i.band >= 15 ? 'high' : 'default', 'late');
       } else if (i.kind === 'connection' && once('connection')) {
-        await send(`Connection at risk: your ${usualName}`, `${i.text}.\n${altText || 'Check the app for the next one.'}`, 'warning', 'high');
+        await send(`Connection at risk: your ${usualName}`, `${i.text}.\n${altText || 'Check the app for the next one.'}`, 'warning', 'high', 'connection');
       } else if (i.kind === 'missing' && once('missing')) {
-        await send(`Not running: your ${usualName}`, `${i.text}, perhaps because of engineering works.\n${altText || 'Check the app for the alternatives.'}`, 'construction', 'default');
+        await send(`Not running: your ${usualName}`, `${i.text}, perhaps because of engineering works.\n${altText || 'Check the app for the alternatives.'}`, 'construction', 'default', 'disruption');
       } else if (['line', 'works', 'incident'].includes(i.kind) && (i.serious || i.kind === 'line') && once(`${i.kind}|${i.title}`)) {
         const head = i.kind === 'line' ? `${i.title.split(':')[0]} problem` : i.kind === 'works' ? 'Engineering works' : 'Disruption';
         await send(`${head}: your ${usualName}`, `${i.title}.${i.detail ? `\n${i.detail.slice(0, 300)}` : ''}\n${altText || 'The planner has nothing that avoids it: allow extra time.'}`,
-          'warning', i.serious ? 'high' : 'default');
+          'warning', i.serious ? 'high' : 'default', 'disruption');
       } else if (i.kind === 'disrupted' && once('disrupted')) {
-        await send(`Disruption on your route: ${usualName}`, `${i.text}.\n${altText || 'Your usual journey is still the planner\'s pick.'}`, 'warning', 'default');
+        await send(`Disruption on your route: ${usualName}`, `${i.text}.\n${altText || 'Your usual journey is still the planner\'s pick.'}`, 'warning', 'default', 'disruption');
       } else if (i.kind === 'busy' && alt && once(`busy${i.live ? 'live' : ''}`)) {
         // Crowding alone is only worth a message with a quieter option.
-        await send(`${i.live ? 'Packed' : 'Usually packed'}: your ${usualName}`, `${i.text}.\n${altText}`, 'busts_in_silhouette', 'low');
+        await send(`${i.live ? 'Packed' : 'Usually packed'}: your ${usualName}`, `${i.text}.\n${altText}`, 'busts_in_silhouette', 'low', 'busy');
       }
     }
-    if (r.ok && c.allClear && once('ok')) {
+    if (r.ok && this.wants(c, 'allClear') && once('ok')) {
       const u = r.usual;
       await send(`All good: your ${usualName}`, `${u && u.busy ? `It ${busyPhrase(u.busy)}. `.replace(/^It (?:is )?usually /, 'Usually ') : ''}${
-        u && u.first && u.first.plat ? `Platform ${u.first.plat}. ` : ''}Gets in at ${hm(u ? u.arrive : 0)}.`, 'white_check_mark', 'low');
+        u && u.first && u.first.plat ? `Platform ${u.first.plat}. ` : ''}Gets in at ${hm(u ? u.arrive : 0)}.`, 'white_check_mark', 'low', 'allClear');
     }
   }
 
@@ -375,7 +397,7 @@ class CommuteWatch {
     const body = `${worth.map(i => `- ${i.text}`).join('\n')}\n${alt ? `Tomorrow, try the ${hm(alt.start)} ${alt.via} instead: it gets in at ${hm(alt.arrive)}.`
       : 'Check the planner tomorrow and allow extra time.'}`;
     const link = this.siteUrl ? `${this.siteUrl.replace(/\/$/, '')}/?plan=${encodeURIComponent(`${r.from}|${r.to}|${r.date}|${r.time}`)}` : null;
-    await this.notify(c.topic, `Tomorrow: your ${name}`, body, 'calendar', 'default', link);
+    await this.deliver(c, 'ahead', `Tomorrow: your ${name}`, body, 'calendar', 'default', link);
   }
 
   // The week ahead for a trip: planned closures, strikes and engineering
@@ -408,6 +430,44 @@ class CommuteWatch {
     return out.slice(0, 8);
   }
 
+  // Whether a journey's owner wants this kind of message. A journey with no
+  // owner goes by its own settings, as before accounts.
+  wants(c, kind) {
+    const p = c.owner && this.accounts && this.accounts.prefsOf(c.owner);
+    if (!p) {
+      if (kind === 'busy') return c.busy !== false;
+      if (kind === 'allClear') return !!c.allClear;
+      return true;
+    }
+    return p[kind] !== false;
+  }
+  lateEnough(c, late) {
+    const p = c.owner && this.accounts && this.accounts.prefsOf(c.owner);
+    if (!p) return true;
+    return !!p.late && late >= (p.lateMin || 1);
+  }
+  // A message for a journey: to its owner's ntfy topic and/or email, or to
+  // the journey's own topic if it has no owner.
+  async deliver(c, kind, title, body, tags, priority, link) {
+    if (kind && !this.wants(c, kind)) return { skipped: true };
+    const u = c.owner && this.accounts && this.accounts.get(c.owner);
+    if (!u) return this.notify(c.topic, title, body, tags, priority, link);
+    const p = this.accounts.prefsOf(u.id);
+    const out = {};
+    if (p.ntfy) out.ntfy = await this.notify(u.topic, title, body, tags, priority, link);
+    if (p.email && this.mailer) out.email = await this.mailer.send(u.email, title, body, link);
+    return out;
+  }
+  // A test message through a user's chosen channels.
+  async testUser(user) {
+    const p = this.accounts.prefsOf(user.id);
+    const out = {};
+    if (p.ntfy) out.ntfy = await this.notify(user.topic, 'Test: UK Train Tracker alerts', 'Alerts about your journeys will arrive like this.', 'train', 'default');
+    if (p.email) out.email = this.mailer ? await this.mailer.send(user.email, 'Test: UK Train Tracker alerts', 'Alerts about your journeys will arrive like this.') : { error: 'Email is not set up on this server.' };
+    if (!p.ntfy && !p.email) out.none = true;
+    return out;
+  }
+
   async notify(topic, title, body, tags = 'train', priority = 'default', click = null) {
     try {
       const r = await fetch(`https://ntfy.sh/${topic}`, {
@@ -425,9 +485,10 @@ class CommuteWatch {
   }
 
   // For the app: the next trip each way, checked now.
-  async status(id, now = Date.now()) {
+  async status(id, now = Date.now(), user = null) {
     const c = this.list.get(String(id));
     if (!c) return { error: 'No such commute' };
+    if (!this.allowed(c, user)) return { error: 'That journey belongs to another account.' };
     const out = {};
     for (const dir of ['out', 'back']) {
       const run = this.nextRun(c, dir, now);
@@ -441,9 +502,11 @@ class CommuteWatch {
     return out;
   }
 
-  async test(id) {
+  async test(id, user = null) {
     const c = this.list.get(String(id));
     if (!c) return { error: 'No such commute' };
+    if (!this.allowed(c, user)) return { error: 'That journey belongs to another account.' };
+    if (c.owner && user) return this.testUser(user);
     return this.notify(c.topic, 'Test: commute alerts', `Alerts for ${c.from} to ${c.to} will look like this.`, 'train', 'default');
   }
 }

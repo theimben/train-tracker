@@ -67,7 +67,35 @@
   const signature = j => j.legs.filter(l => l.mode !== 'walking').map(l => `${l.line || l.mode}:${l.from}>${l.to}`).join('|');
   const label = j => `${hm(j.start)}${j.changes ? ` via ${j.legs.filter(l => l.mode !== 'walking').slice(0, -1).map(l => l.to).join(', ')}` : ' direct'}`;
 
-  function keep() { try { localStorage.setItem(KEY, JSON.stringify(commutes)); } catch { /* fine */ } }
+  // Signed in, journeys live in the account; signed out, on this device.
+  const account = () => (window.trainAccount && window.trainAccount.me()) || null;
+  function keep() {
+    if (account()) return;
+    try { localStorage.setItem(KEY, JSON.stringify(commutes)); } catch { /* fine */ }
+  }
+  let pending = null;   // a journey to save once someone has signed in
+  async function useAccount(me) {
+    statuses.clear();
+    settingsFor = null;
+    if (me) {
+      let r = null;
+      try { r = await fetch('/api/commute?mine=1', { credentials: 'same-origin' }).then(x => x.json()); } catch { /* below */ }
+      if (r && r.journeys) {
+        commutes = r.journeys;
+        // Claimed by the account when they signed in.
+        try { localStorage.removeItem(KEY); } catch { /* fine */ }
+      }
+      if (pending) { const p1 = pending; pending = null; await saveCommute(null, p1); st.tab = 'mine'; open('mine'); return; }
+    } else {
+      try { commutes = JSON.parse(localStorage.getItem(KEY) || '[]'); } catch { commutes = []; }
+    }
+    if (!panel.hidden) { render(); refreshStatus(); }
+  }
+  // Saving needs an account: ask them to sign in, then save it.
+  function needAccount(patch) {
+    pending = patch;
+    if (window.trainAccount) window.trainAccount.open({ view: 'register', note: 'Register or sign in to save this journey. You’ll be alerted before you travel if it’s busy, late, cancelled or disrupted.' });
+  }
   // Save one (by index), or add a new one with i = null.
   async function saveCommute(i, patch = {}) {
     const cur = i == null ? {} : commutes[i];
@@ -273,6 +301,18 @@
 
   // The saved journeys, each with how its next trip looks and its alerts.
   function mineHtml() {
+    const me = account();
+    if (!me && !commutes.length) {
+      return `<div class="pl-empty">
+        <p><b>Register to save the journeys you make</b> and each one is checked before you leave: how busy your train is likely to be,
+          delays, cancellations, line closures, strikes and engineering works, with a better way to go when there is one.</p>
+        <p>You choose what you're alerted about, by phone and email, and the evening before planned disruption.</p>
+        <div class="pl-acct-btns"><button type="button" class="pl-go" data-acct="register">Register</button>
+          <button type="button" class="d-toggle" data-acct="signin">Sign in</button></div>
+        <button type="button" class="d-toggle pl-add" data-tab="plan">Plan a journey</button>
+      </div>
+      <button type="button" class="pl-records" data-records>Punctuality records for National Rail routes</button>`;
+    }
     if (!commutes.length) {
       return `<div class="pl-empty">
         <p><b>Save a journey you make often</b> and it's checked before you leave each day: how busy your train is likely to be,
@@ -282,13 +322,23 @@
       </div>
       <button type="button" class="pl-records" data-records>Punctuality records for National Rail routes</button>`;
     }
-    const on = commutes.filter(c => c.alerts !== false && c.topic).length;
-    const setUp = commutes.filter(c => c.alerts !== false && !c.topic).length;
+    let sum;
+    if (me) {
+      const pr = me.prefs || {};
+      const how = [pr.ntfy !== false ? 'the ntfy app' : '', pr.email ? 'email' : ''].filter(Boolean);
+      const on = commutes.filter(c => c.alerts !== false).length;
+      sum = `<p class="pl-alert-sum ${how.length && on ? 'ok' : ''}">${how.length && on
+        ? `Alerts for ${on === commutes.length ? (on === 1 ? 'this journey' : `all ${on} journeys`) : `${on} of ${commutes.length} journeys`} by ${how.join(' and ')}.`
+        : how.length ? 'Alerts are off for every journey.' : 'No way to alert you is switched on.'}
+        <span>Choose how and what you're alerted about in <button type="button" class="pl-link" data-acct="account">Account</button>.</span></p>`;
+    } else {
+      const on = commutes.filter(c => c.alerts !== false && c.topic).length;
+      sum = `<p class="pl-alert-sum">Saved on this device only.
+        <span><button type="button" class="pl-link" data-acct="register">Register</button> or <button type="button" class="pl-link" data-acct="signin">sign in</button>
+        to keep ${commutes.length === 1 ? 'it' : 'them'} in an account and choose what you're alerted about${on ? '' : ''}.</span></p>`;
+    }
     return `<section class="pl-saved-list">
-        <p class="pl-alert-sum ${on ? 'ok' : ''}">${on
-          ? `Phone alerts on for ${on === commutes.length ? (on === 1 ? 'this journey' : `all ${on} journeys`) : `${on} of ${commutes.length} journeys`}.`
-          : 'Phone alerts are off.'}${setUp ? ' Some are still being set up.' : ''}
-          <span>To get them, open a journey's <b>Settings</b> and subscribe to its topic in the free ntfy app.</span></p>
+        ${sum}
         ${commutes.map((c, i) => commuteHtml(c, i)).join('')}
       </section>
       <button type="button" class="d-toggle pl-add" data-tab="plan">Add another journey</button>
@@ -312,7 +362,7 @@
       <div class="pl-commute">${btn('out', c.to)}${btn('back', c.from)}</div>
       <div id="pl-status-${i}" class="pl-status">${statusHtml(c)}</div>
       <p class="pl-alerts">${c.alerts === false ? 'Alerts off' : `Alerts ${c.lead || 45} min before you leave`}${
-        c.topic ? '' : ' (not set up yet)'}
+        c.topic || c.owned ? '' : ' (not set up yet)'}
         <button type="button" class="d-toggle" data-set="${i}" aria-expanded="${open}">${open ? 'Done' : 'Settings'}</button></p>
       ${open ? settingsHtml(c, i) : ''}
     </div>`;
@@ -353,10 +403,11 @@
       <p class="pl-sl">Days you travel</p>
       <div class="pl-days">${DAYS.map(([n, w]) => `<label><input type="checkbox" data-day="${n}" ${(c.days || [1, 2, 3, 4, 5]).includes(n) ? 'checked' : ''}>${w}</label>`).join('')}</div>
       <label class="pl-row">Warn me<select data-k="lead">${[15, 30, 45, 60, 90].map(m => `<option value="${m}" ${(c.lead || 45) === m ? 'selected' : ''}>${m} min before</option>`).join('')}</select></label>
-      <label class="sw"><input type="checkbox" data-k="alerts" ${c.alerts !== false ? 'checked' : ''}> Phone alerts for delays, cancellations and disruption</label>
-      <label class="sw"><input type="checkbox" data-k="busy" ${c.busy !== false ? 'checked' : ''}> Suggest a quieter train when mine is very busy</label>
+      <label class="sw"><input type="checkbox" data-k="alerts" ${c.alerts !== false ? 'checked' : ''}> Alerts for this journey</label>
+      ${c.owned ? '' : `<label class="sw"><input type="checkbox" data-k="busy" ${c.busy !== false ? 'checked' : ''}> Suggest a quieter train when mine is very busy</label>`}
       <label class="sw"><input type="checkbox" data-k="buses" ${c.buses !== false ? 'checked' : ''}> Offer a bus when the trains are out or packed</label>
-      <label class="sw"><input type="checkbox" data-k="allClear" ${c.allClear ? 'checked' : ''}> Tell me when everything looks fine too</label>
+      ${c.owned ? `<p class="d-foot">What you're alerted about, and how, is set in <button type="button" class="pl-link" data-acct="account">Account</button> for all your journeys.</p>`
+        : `<label class="sw"><input type="checkbox" data-k="allClear" ${c.allClear ? 'checked' : ''}> Tell me when everything looks fine too</label>`}
       ${c.topic ? `<div class="pl-ntfy">
         <p>Alerts arrive through <b>ntfy</b>, a free app for Android and iPhone. Install it, tap <b>+</b> and subscribe to this topic (server ntfy.sh):</p>
         <p><code>${esc(c.topic)}</code> <button type="button" class="d-toggle" data-copy>Copy</button></p>
@@ -460,6 +511,9 @@
         if (st.tab === 'plan' && !st.from) $('pl-from').focus();
       };
     }
+    for (const b of panel.querySelectorAll('[data-acct]')) {
+      b.onclick = () => { if (window.trainAccount) window.trainAccount.open(b.dataset.acct === 'account' ? {} : { view: b.dataset.acct }); };
+    }
     for (const b of panel.querySelectorAll('[data-records]')) {
       b.onclick = () => { close(); if (window.trainStats) window.trainStats.openRecords(); };
     }
@@ -506,7 +560,9 @@
         const r = st.result, j = r.journeys[st.open];
         if (!j) return;
         const trip = { time: hm(j.start), sig: signature(j), label: label(j) };
-        if (save.dataset.dir === 'new') saveCommute(null, { from: r.from.name, to: r.to.name, days: [1, 2, 3, 4, 5], trips: { out: trip } });
+        const fresh = { from: r.from.name, to: r.to.name, days: [1, 2, 3, 4, 5], trips: { out: trip } };
+        if (save.dataset.dir === 'new' && !account()) { needAccount(fresh); return; }
+        if (save.dataset.dir === 'new') saveCommute(null, fresh);
         else saveCommute(+save.dataset.i, { trips: { [save.dataset.dir]: trip } });
       };
     }
@@ -595,6 +651,8 @@
   window.trainPlanner = {
     plan(from, to) { st.from = from; st.to = to; st.when = 'now'; open(); search(); },
     show(tab) { open(tab); },
+    close() { close(); },
+    deviceIds: () => (account() ? [] : commutes.filter(c => c.id && !c.owned).map(c => c.id)),
     // For My routes: saved journeys, their status, adding and removing.
     list: () => commutes.slice(),
     statusHtml: c => statusHtml(c),
@@ -607,6 +665,7 @@
     },
     async add(from, to, time) {
       const i = commutes.findIndex(c => c.from === from && c.to === to);
+      if (i < 0 && !account()) { needAccount({ from, to, days: [1, 2, 3, 4, 5], trips: { out: { time } } }); return null; }
       if (i >= 0) return saveCommute(i, { trips: { out: { time } } });
       return saveCommute(null, { from, to, days: [1, 2, 3, 4, 5], trips: { out: { time } } });
     },
@@ -636,6 +695,13 @@
       altClick(b);
     },
   };
+
+  // Who is signed in decides whose journeys these are.
+  {
+    let first = true;
+    const hook = () => window.trainAccount.onChange(me => { if (first && !me) { first = false; return; } first = false; useAccount(me); });
+    if (window.trainAccount) hook(); else addEventListener('load', () => { if (window.trainAccount) hook(); });
+  }
 
   // ---- the chosen journey on the map ----
   function clearMap() { if (layer) { layer.remove(); layer = null; } }
