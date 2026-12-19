@@ -944,16 +944,100 @@
 
   // ---------- frame ----------
 
-  const TABS = { overview: ['Network', renderOverview], operators: ['Operators', renderOperators], london: ['London lines', renderLondon], routes: ['My routes', renderRoutes] };
+  // ---- journeys by day, for a line or the whole network ----
+  let jLine = 'all';
+  try { jLine = localStorage.getItem('traintracker.journeysLine') || 'all'; } catch { /* fine */ }
+  let jData = null;
+  async function renderJourneys(el) {
+    const holder = document.createElement('div');
+    el.appendChild(holder);
+    const draw = d => {
+      holder.innerHTML = '';
+      // The line picker, grouped as in the map's line list.
+      const bar = document.createElement('div');
+      bar.className = 'st-jbar';
+      const groups = new Map();
+      for (const l of d.lines) { if (!groups.has(l.group)) groups.set(l.group, []); groups.get(l.group).push(l); }
+      bar.innerHTML = `<label>Line <select id="st-jline">
+          <option value="all" ${d.line === 'all' ? 'selected' : ''}>All lines</option>
+          ${[...groups].map(([g, ls]) => `<optgroup label="${esc(g)}">${ls.map(l => `<option value="${esc(l.id)}" ${l.id === d.line ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</optgroup>`).join('')}
+        </select></label>
+        <span>Counted since ${esc(day(Date.parse(`${d.since}T12:00:00Z`)))}</span>`;
+      holder.appendChild(bar);
+      bar.querySelector('select').onchange = e => {
+        jLine = e.target.value;
+        try { localStorage.setItem('traintracker.journeysLine', jLine); } catch { /* fine */ }
+        jData = null;
+        holder.innerHTML = '';
+        holder.appendChild(empty('Loading…'));
+        load2();
+      };
+
+      const past = d.days.filter(x => x.day !== d.today.day);
+      const last7 = past.slice(-7);
+      const avg7 = last7.length ? Math.round(last7.reduce((a, x) => a + x.trains, 0) / last7.length) : null;
+      const yest = past[past.length - 1];
+      holder.appendChild(tiles([
+        { label: 'Train journeys today so far', value: num(d.today.trains), note: `${d.name}, counted from the live feeds` },
+        { label: 'Yesterday', value: yest ? num(yest.trains) : '–', note: yest ? day(Date.parse(`${yest.day}T12:00:00Z`)) : 'Counting started today' },
+        { label: 'Average day, last 7', value: avg7 != null ? num(avg7) : '–', note: last7.length ? `${last7.length} full day${last7.length === 1 ? '' : 's'} recorded` : 'Needs a full day first' },
+        d.today.pax != null ? { label: 'Passenger journeys today (estimate)', value: `~${compact(d.today.pax)}`,
+          note: d.line === 'all' ? 'National Rail, Underground and DLR' : d.shared ? "TfL's yearly boardings, shared with the Circle and H&C" : "From TfL's yearly boardings" }
+          : { label: 'Passenger journeys', value: '–', note: 'No yearly total is published for this line' },
+      ]));
+
+      const grid = document.createElement('div');
+      grid.className = 'st-grid';
+      holder.appendChild(grid);
+      const all = d.days.slice(-30);
+      const lab = i => { const dt = new Date(`${all[i].day}T12:00:00Z`); return all.length <= 10 || i % 3 === 0 ? dt.toLocaleDateString('en-GB', { weekday: 'short' }).slice(0, 2) + dt.getUTCDate() : null; };
+      grid.appendChild(card('Train journeys by day', `Each train counted once a day${d.line === 'all' ? '' : ' if it ran along this line'}. Today is so far.`,
+        all.length ? host => columnChart(host, { values: all.map(x => x.trains), minTop: 10, fmt: v => num(Math.round(v)), color: C.blue, ticks: lab,
+          label: i => `train journeys on ${all[i].day}${all[i].day === d.today.day ? ' so far' : ''}` }) : empty('Recording starts now: the first full day appears tomorrow.'),
+        { head: ['Day', 'Train journeys', 'Passenger journeys (estimate)'], rows: all.map(x => [x.day, x.trains, x.pax ?? '–']) }, 'wide'));
+
+      const hrs = d.today.hours;
+      grid.appendChild(card('Today, hour by hour', 'Train journeys starting each hour (the hour each was first seen running)',
+        host => columnChart(host, { values: hrs, minTop: 10, fmt: v => num(Math.round(v)), color: C.aqua,
+          ticks: i => (i % 3 === 0 ? String(i).padStart(2, '0') : null), label: i => `train journeys first seen at ${String(i).padStart(2, '0')}:00${i === d.today.hour ? ' (now)' : ''}` }),
+        { head: ['Hour', 'Train journeys'], rows: hrs.map((v, i) => [`${String(i).padStart(2, '0')}:00`, v]) }));
+
+      if (all.some(x => x.pax != null)) {
+        grid.appendChild(card('Passenger journeys by day (estimate)', d.line === 'all'
+          ? 'Published yearly totals for National Rail, the Underground and the DLR, spread over the week: weekdays busier, Sundays quietest'
+          : "TfL's yearly boardings for the line, spread over the week. An estimate, not a count.",
+          host => columnChart(host, { values: all.map(x => x.pax), minTop: 10, fmt: v => compact(v), color: C.yellow, ticks: lab,
+            label: i => `estimated passenger journeys on ${all[i].day}` }),
+          { head: ['Day', 'Passenger journeys (estimate)'], rows: all.map(x => [x.day, x.pax ?? '–']) }));
+      }
+    };
+    const load2 = async () => {
+      const d = await fetch(`/api/stats/journeys?line=${encodeURIComponent(jLine)}`).then(r => r.json()).catch(() => null);
+      if (tab !== 'journeys') return;
+      if (!d) { holder.innerHTML = ''; holder.appendChild(empty('Could not load the journey counts.')); return; }
+      jData = d;
+      draw(d);
+    };
+    if (jData && jData.line === jLine) draw(jData);
+    else { holder.appendChild(empty('Loading…')); }
+    load2();
+  }
+
+  const TABS = { overview: ['Network', renderOverview], operators: ['Operators', renderOperators], london: ['London lines', renderLondon], journeys: ['Journeys', renderJourneys] };
+  // "My routes" is its own view, opened from the header.
+  let routesOnly = false;
 
   function render() {
     const body = $('st-content');
     body.innerHTML = '';
     hideTip();
     for (const b of overlay.querySelectorAll('.st-tabs button')) b.setAttribute('aria-selected', String(b.dataset.tab === tab));
+    overlay.querySelector('.st-tabs').hidden = routesOnly;
+    $('st-title').textContent = routesOnly ? 'My routes' : 'Network stats';
     if (!data) { body.appendChild(empty('Loading…')); return; }
     $('st-updated').textContent = `Updated ${hhmm(data.now.at)}`;
-    TABS[tab][1](body);
+    if (routesOnly) renderRoutes(body);
+    else TABS[tab][1](body);
   }
 
   async function load() {
@@ -970,7 +1054,8 @@
     $('st-content').scrollTop = sc;
   }
 
-  function open() {
+  function open(routes = false) {
+    routesOnly = routes === true;
     overlay.hidden = false;
     document.body.classList.add('stats-open');
     render();
@@ -997,7 +1082,8 @@
     render();
   });
   try { const t = localStorage.getItem('traintracker.statsTab'); if (TABS[t]) tab = t; } catch { /* fine */ }
-  $('stats-open').onclick = open;
+  $('stats-open').onclick = () => open(false);
+  if ($('routes-open')) $('routes-open').onclick = () => open(true);
   $('st-close').onclick = close;
   addEventListener('keydown', e => { if (e.key === 'Escape' && !overlay.hidden) close(); });
   let rz = null;

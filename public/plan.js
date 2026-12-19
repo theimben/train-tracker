@@ -280,10 +280,10 @@
     const openJ = r.journeys[st.open];
     const usualSig = dir && commute.trips && commute.trips[dir] ? commute.trips[dir].sig : null;
     const isUsual = openJ && dir && usualSig === signature(openJ) && commute.trips[dir].time === hm(openJ.start);
-    const action = !openJ ? '' : !commute ? '<button type="button" class="d-toggle" id="pl-save" data-dir="out">Make this my commute</button>'
+    const action = !openJ ? '' : !commute ? `<button type="button" class="d-toggle" id="pl-save" data-dir="out">Make the ${esc(hm(openJ.start))} my commute</button>`
       : isUsual ? `<span class="pl-saved">Your usual journey ${dir === 'out' ? 'there' : 'home'}</span>`
         : dir ? `<button type="button" class="d-toggle" id="pl-save" data-dir="${dir}">Make the ${esc(hm(openJ.start))} my usual journey ${dir === 'out' ? 'there' : 'home'}</button>`
-          : '<button type="button" class="d-toggle" id="pl-save" data-dir="new">Make this my commute instead</button>';
+          : `<button type="button" class="d-toggle" id="pl-save" data-dir="new">Make the ${esc(hm(openJ.start))} my commute instead</button>`;
     return `
       <div class="pl-rhead">
         <p><b>${esc(r.from.name)}</b> to <b>${esc(r.to.name)}</b><span>${esc(dayWords)}, ${esc(when)}</span></p>

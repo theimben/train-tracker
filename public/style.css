@@ -792,3 +792,9 @@ svg.crowd { display: block; margin: 6px 0 2px; }
 .xp-say { margin: 0 0 10px; font-size: 14.5px; line-height: 1.5; color: var(--st-ink); }
 .xp-say b { color: #fff; }
 .xp-sub { margin-top: 14px; }
+
+/* ---------- stats: journeys ---------- */
+.st-jbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0 0 14px; font-size: 14px; color: var(--st-ink2); }
+.st-jbar label { display: flex; align-items: center; gap: 8px; color: var(--st-ink); font-weight: 600; }
+.st-jbar select { width: auto; min-width: 260px; max-width: 70vw; font-size: 15px; background: #142a38; }
+.st-tabs[hidden] { display: none; }

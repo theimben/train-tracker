@@ -38,6 +38,7 @@ const { NumbatLinks } = require('./src/numbat-links');
 const numbatLinks = new NumbatLinks();   // TfL's typical people per train, by link
 const { Planner } = require('./src/planner');
 const { CommuteWatch } = require('./src/commute');
+const { DailyJourneys } = require('./src/journeys');
 const { lineInfo, wikiMisses } = require('./src/line-info');
 
 try { process.loadEnvFile(path.join(__dirname, '.env')); } catch { /* no .env – fine in demo mode */ }
@@ -263,6 +264,11 @@ const commutes = new CommuteWatch({ file: path.join(__dirname, 'data', 'state', 
   siteUrl: process.env.SITE_URL || '', reasons: reasons.data, log });
 setTimeout(() => stats.sample(statsTrains(), stores.darwin), 60 * 1000);
 setInterval(() => stats.sample(statsTrains(), stores.darwin), Stats.SAMPLE_MS);
+// Train journeys by line, counted once each per day.
+const journeys = new DailyJourneys({ file: path.join(__dirname, 'data', 'state', 'journeys.json'), stats, log,
+  getLineDefs: () => [...getLines().all(), ...(stores.tube ? stores.tube.lineDefs() : [])] });
+setTimeout(() => journeys.sample(statsTrains()), 90 * 1000);
+setInterval(() => { try { journeys.sample(statsTrains()); } catch (e) { log.error(`journeys: ${e.message}`); } }, Stats.SAMPLE_MS);
 setInterval(() => stats.trackRoutes(stores.darwin), 60 * 1000);
 if (!DEMO && process.env.TUBE !== 'off') {
   stats.pollTfl();
@@ -295,8 +301,23 @@ function mergedTrains() {
   if (stores.darwin) for (const s of stores.darwin.snapshot()) out.set(s.id, s);
   if (stores.trust) {
     const dup = stores.darwin ? darwinShownUids() : null;
+    // Train Movements often has no schedule UID for a train. Then the same
+    // headcode placed by Darwin within 15 km is the same train.
+    const byHc = new Map();
+    for (const s of out.values()) {
+      if (!s.hc || !s.from || !Number.isFinite(s.from.lat) || s.ev === 'NOT STARTED') continue;
+      if (!byHc.has(s.hc)) byHc.set(s.hc, []);
+      byHc.get(s.hc).push(s.from);
+    }
+    const near = s => {
+      const list = s.hc && s.from && Number.isFinite(s.from.lat) ? byHc.get(s.hc) : null;
+      if (!list) return false;
+      const kx = Math.cos(s.from.lat * Math.PI / 180);
+      return list.some(p => Math.hypot((p.lat - s.from.lat) * 111.32, (p.lon - s.from.lon) * 111.32 * kx) <= 15);
+    };
     for (const s of stores.trust.snapshot()) {
       if (dup && s.uid && dup.has(s.uid)) continue;
+      if (!s.uid && near(s)) continue;
       out.set(s.id, s);
     }
   }
@@ -632,6 +653,10 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify({ ...stats.api(statsTrains(), stores.darwin), passengers: stats.passengers(dayShareSoFar()),
       rtppm: rtppm.latest, incidents: incidents.current(), londonLive: londonLive() }));
+  }
+  if (p === '/api/stats/journeys') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify(journeys.view(String(url.searchParams.get('line') || 'all'))));
   }
   if (p === '/api/stats/line') {
     stats.lineStations = Object.fromEntries((stores.tube ? stores.tube.lineDefs() : []).map(d => [d.id, (d.stations || []).map(x => x[0])]));

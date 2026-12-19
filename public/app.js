@@ -1056,8 +1056,8 @@
   }
 
   // ---- only trains on the ticked lines ----
-  // With any line ticked, a train is drawn only if it is near one of them;
-  // with none ticked every train shows, or the map would open empty. The
+  // A train is drawn only if it is on a ticked line: untick a line and its
+  // trains go; untick them all and the map is empty of trains. The
   // ticked lines are merged into one grid so each train is a handful of
   // lookups however many lines are on.
   let shownIndex = null;
@@ -1085,7 +1085,8 @@
     // Looking at one line: only its trains.
     const focus = selectedLine && lineObjs.get(selectedLine);
     if (focus) return onLine(focus, entry) >= 0;
-    if (!lineObjs.size || !anyLinesShown()) return true;
+    if (!lineObjs.size) return true;          // lines still loading
+    if (!anyLinesShown()) return false;
     const own = tubeLineOf(entry.data);
     if (own) return shownLines.has(own);
     // Its real position now: a hidden marker is not moved, so its own
@@ -1098,6 +1099,9 @@
       const op = opForLine(o);
       if (op && op.has(entry.data.toc) && distanceToLine(o, lat, lon) <= NEAR_KM) return true;
     }
+    // Elizabeth line and Overground trains belong to their own lines only:
+    // unticking those hides them even where they share National Rail tracks.
+    if (LO.has(entry.data.toc) || XR.has(entry.data.toc)) return false;
     const m = shownLinesIndex();
     const ca = Math.round(lat / CELL), cb = Math.round(lon / CELL);
     const kx = 111.32 * Math.cos(lat * Math.PI / 180), lim = NEAR_KM * NEAR_KM;
@@ -1126,7 +1130,7 @@
     const note = $('lines-note');
     if (note) note.textContent = anyLinesShown()
       ? 'Showing only trains on the ticked lines.'
-      : 'No lines ticked, so every train is shown.';
+      : 'No lines ticked, so no trains are shown.';
     refreshAll();
   }
 
