@@ -2468,14 +2468,14 @@
   const busNote = t => { const el = $('buses-note'); if (el) el.textContent = t; };
   const OCC_WORDS = { seatsAvailable: 'Seats available', standingAvailable: 'Standing room only', full: 'Full' };
   function busIcon(b, z) {
-    const close = z >= 14;
+    const close = z >= 12;
     const lv = Number.isFinite(b.pct) ? busyLevel(b.pct) : null;
     const ring = colourBy === 'busy' && lv ? `box-shadow:0 0 0 2px ${lv.c};` : '';
     return L.divIcon({
       className: 'bus-icon',
       html: close ? `<span class="bus-pill" style="${ring}">${esc(b.line || '?')}</span>` : `<span class="bus-dot" style="${ring}"></span>`,
-      iconSize: close ? null : [8, 8],
-      iconAnchor: close ? [12, 10] : [4, 4],
+      iconSize: close ? null : [10, 10],
+      iconAnchor: close ? [18, 10] : [5, 5],
     });
   }
   function busTip(b) {
@@ -2518,15 +2518,15 @@
       seen.add(x.id);
       let m = busMarks.get(x.id);
       if (!m) {
-        m = L.marker([x.lat, x.lon], { icon: busIcon(x, z), keyboard: false });
+        m = L.marker([x.lat, x.lon], { icon: busIcon(x, z), keyboard: false, zIndexOffset: 400 });
         m.bindTooltip('', { direction: 'top', offset: [0, -8], className: 'line-tip' });
         m.addTo(busLayer);
         busMarks.set(x.id, m);
       } else {
         m.setLatLng([x.lat, x.lon]);
-        if ((z >= 14) !== m._close || m._pct !== x.pct || m._line !== x.line) m.setIcon(busIcon(x, z));
+        if ((z >= 12) !== m._close || m._pct !== x.pct || m._line !== x.line) m.setIcon(busIcon(x, z));
       }
-      m._close = z >= 14; m._pct = x.pct; m._line = x.line;
+      m._close = z >= 12; m._pct = x.pct; m._line = x.line;
       m.setTooltipContent(busTip(x));
     }
     for (const [id, m] of busMarks) if (!seen.has(id)) { busLayer.removeLayer(m); busMarks.delete(id); }
@@ -2541,7 +2541,7 @@
   map.on('zoomend moveend', () => {
     setTimeout(() => map.getContainer().classList.remove('bus-still'), 50);
     const z = map.getZoom();
-    for (const m of busMarks.values()) if ((z >= 14) !== m._close) { m._close = z >= 14; m.setIcon(busIcon({ line: m._line, pct: m._pct }, z)); }
+    for (const m of busMarks.values()) if ((z >= 12) !== m._close) { m._close = z >= 12; m.setIcon(busIcon({ line: m._line, pct: m._pct }, z)); }
   });
   loadBuses();
 
