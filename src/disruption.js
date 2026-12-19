@@ -41,7 +41,12 @@ class Disruptions {
     let lines = [];
     try {
       const url = `${LINE_STATUS}/${ids.map(encodeURIComponent).join(',')}/Status/${day}T00:00:00/to/${day}T23:59:59`;
-      const r = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'application/json' }, signal: AbortSignal.timeout(15000) });
+      let r = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'application/json' }, signal: AbortSignal.timeout(15000) });
+      // TfL limits requests without a key: wait a moment and try once more.
+      if (r.status === 429) {
+        await new Promise(res => setTimeout(res, 3000));
+        r = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'application/json' }, signal: AbortSignal.timeout(15000) });
+      }
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       for (const l of await r.json()) {
         for (const s of l.lineStatuses || []) {
@@ -55,7 +60,11 @@ class Disruptions {
       }
     } catch (e) {
       this.log.warn(`[disruption] TfL ${day}: ${e.message}`);
-      if (hit) return hit.lines;
+      // Keep what was known; with nothing, try again in a minute rather
+      // than trusting an empty answer for hours.
+      if (hit) { hit.at = Date.now() - fresh + 60e3; return hit.lines; }
+      this.byDay.set(day, { at: Date.now() - fresh + 60e3, lines: [] });
+      return [];
     }
     // Keep the set of lines asked about growing, so one request covers them.
     this.byDay.set(day, { at: Date.now(), lines });

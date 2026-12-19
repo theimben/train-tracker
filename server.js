@@ -10,6 +10,20 @@
 //
 // Serves the map from /public, and pushes train updates to browsers over a WebSocket at /ws.
 
+// A TfL key (free from api-portal.tfl.gov.uk) lifts TfL's limit on requests
+// without one. If TFL_APP_KEY is set, every request to TfL's API carries it.
+if (process.env.TFL_APP_KEY) {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (input, init) => {
+    if (typeof input === 'string' && input.startsWith('https://api.tfl.gov.uk/')) {
+      const u = new URL(input);
+      u.searchParams.set('app_key', process.env.TFL_APP_KEY);
+      input = u.toString();
+    }
+    return realFetch(input, init);
+  };
+}
+
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
