@@ -1000,13 +1000,18 @@
   // Show and hide rows, and bring every heading's checkbox and count up to
   // date. While something is typed in the search box the folds are ignored,
   // so a match is never hidden inside a closed group.
+  // Whether a heading is open. While searching, headings with matches open
+  // by themselves, but any can still be folded shut; the search's own folds
+  // are forgotten when the search changes, and the usual ones come back.
+  let searchShut = new Set(), searchFor = '';
+  const isOpen = (key, q) => (q ? !searchShut.has(key) : openKeys.has(key));
   function applyLineFilter() {
     const q = query();
+    if (q !== searchFor) { searchFor = q; searchShut = new Set(); }
     const liveNet = new Set(), liveGrp = new Set();
     for (const li of lineRows()) {
       const m = matches(li, q);
-      const open = q || (openKeys.has(netKey(li.dataset.net))
-        && openKeys.has(grpKey(li.dataset.net, li.dataset.group)));
+      const open = isOpen(netKey(li.dataset.net), q) && isOpen(grpKey(li.dataset.net, li.dataset.group), q);
       li.classList.toggle('hidden', !m || !open);
       if (m) {
         liveNet.add(li.dataset.net);
@@ -1018,10 +1023,10 @@
       const net = li.dataset.net, group = li.dataset.group;
       const key = isNet ? netKey(net) : grpKey(net, group);
       const show = isNet ? liveNet.has(net)
-        : liveGrp.has(key) && (q || openKeys.has(netKey(net)));
+        : liveGrp.has(key) && isOpen(netKey(net), q);
       li.classList.toggle('hidden', !show);
       const tw = li.querySelector('.tw');
-      if (tw) tw.setAttribute('aria-expanded', String(!!(q || openKeys.has(key))));
+      if (tw) tw.setAttribute('aria-expanded', String(isOpen(key, q)));
       // Ticked when every line under it is on, half-ticked when some are.
       const rows = rowsIn(isNet ? 'net' : 'group', net, group, q);
       const on = rows.filter(r => r.querySelector('input').checked).length;
@@ -1777,8 +1782,12 @@
       const li = tw.closest('li');
       const key = li.classList.contains('net') ? netKey(li.dataset.net)
         : grpKey(li.dataset.net, li.dataset.group);
-      if (openKeys.has(key)) openKeys.delete(key); else openKeys.add(key);
-      rememberOpen();
+      if (query()) {
+        if (searchShut.has(key)) searchShut.delete(key); else searchShut.add(key);
+      } else {
+        if (openKeys.has(key)) openKeys.delete(key); else openKeys.add(key);
+        rememberOpen();
+      }
       applyLineFilter();
     });
 

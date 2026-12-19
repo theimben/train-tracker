@@ -184,7 +184,7 @@ input[type="search"]:focus, select:focus { outline: 2px solid var(--amber); outl
 .lines { list-style: none; margin: 0 -6px; padding: 0 6px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--rule) transparent; }
 .lines li { margin: 0; }
 .lines li.muted { color: var(--dim); font-size: 14px; padding: 2px 0; }
-.lines li.hidden { display: none; }
+#lines li.hidden { display: none; }   /* beats the headings' own display: grid */
 .lines li.net, .lines li.grp { display: grid; grid-template-columns: 18px 1fr auto; align-items: center; gap: 2px; }
 .lines li.net { padding: 10px 0 3px; font-size: 14px; font-weight: 700; color: var(--text);
   border-top: 1px solid var(--rule); margin-top: 6px; }
