@@ -137,7 +137,9 @@ class Planner {
     const d = /^\d{4}-\d{2}-\d{2}$/.test(date || '') ? date.replace(/-/g, '') : now.date;
     const t = /^\d{2}:\d{2}$/.test(time || '') ? time.replace(':', '') : now.time;
     const query = (a, b) => `${JP}/${encodeURIComponent(a)}/to/${encodeURIComponent(b)}?date=${d}&time=${t}`
-      + `&timeIs=${arrive ? 'Arriving' : 'Departing'}&nationalSearch=true&walkingSpeed=Average`;
+      + `&timeIs=${arrive ? 'Arriving' : 'Departing'}&nationalSearch=true&walkingSpeed=Average`
+      // Trains, trams and walking: no buses, which have no busy figures here.
+      + `&mode=${encodeURIComponent(`${MODES},walking`)}`;
     let url = query(A.id, B.id);
     const hit = this.cache.get(url);
     let body;
