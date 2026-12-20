@@ -2497,30 +2497,52 @@
     return ids;
   }
   function clearBuses() { busLayer.clearLayers(); busMarks.clear(); busCount = 0; updateCounts(); }
+  // Street level in Bus mode: every bus in view, as well as the ticked routes'.
+  const BUS_AREA_ZOOM = 15;
+  const wantArea = () => mode === 'bus' && map.getZoom() >= BUS_AREA_ZOOM;
   async function loadBuses() {
     clearTimeout(busTimer);
     const all = wantedBusRoutes();
-    if (!all.length) { busReq++; clearBuses(); busNote('tick bus routes in Lines to see their buses'); return; }
+    const area = wantArea();
+    if (!all.length && !area) {
+      busReq++; clearBuses();
+      busNote(mode === 'bus' ? 'tick a route, or zoom in to street level to see every bus nearby' : 'tick bus routes in Lines to see their buses');
+      return;
+    }
     busTimer = setTimeout(loadBuses, 15000);
     const ids = all.slice(0, BUS_MAX_ROUTES);
     const mine = ++busReq;
-    let d;
-    try { d = await fetch(`/api/buses?lines=${encodeURIComponent(ids.join(','))}`).then(r => r.json()); }
-    catch { busNote('could not reach the server'); return; }
+    const b = map.getBounds();
+    const get = u => fetch(u).then(r => r.json());
+    let d, a;
+    try {
+      [d, a] = await Promise.all([
+        ids.length ? get(`/api/buses?lines=${encodeURIComponent(ids.join(','))}`) : null,
+        area ? get(`/api/buses/area?bbox=${[b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map(x => x.toFixed(4)).join(',')}`) : null,
+      ]);
+    } catch { busNote('could not reach the server'); return; }
     if (mine !== busReq) return;
-    if (!d.enabled) { clearBuses(); busNote('needs a free Bus Open Data key on the server'); return; }
+    if ((d && !d.enabled) || (a && !a.enabled)) { clearBuses(); busNote('needs a free Bus Open Data key on the server'); return; }
+    // Something the server is still fetching: look again shortly rather than in 15 s.
+    if ((d && d.pending) || (a && a.pending)) { clearTimeout(busTimer); busTimer = setTimeout(loadBuses, 3000); }
+    const list = [];
+    const seenIds = new Set();
+    let onRoutes = 0;
+    if (d) {
+      const want = new Set(ids.map(x => x.toLowerCase()));
+      for (const id of ids) { const o = lineObjs.get(`bus-${id}`); if (o && o.def.night) want.add(o.def.night); }
+      for (const x of d.buses) if (want.has(String(x.line).toLowerCase())) { list.push(x); seenIds.add(x.id); onRoutes++; }
+    }
+    let nearby = 0;
+    if (a && a.buses) for (const x of a.buses) if (!seenIds.has(x.id)) { list.push(x); seenIds.add(x.id); nearby++; }
     const more = all.length > ids.length ? ` (first ${ids.length} of ${all.length} routes)` : '';
-    // A route the server is still fetching: look again shortly rather than in 15 s.
-    if (d.pending) { clearTimeout(busTimer); busTimer = setTimeout(loadBuses, 3000); }
-    busNote(d.buses.length ? `${d.buses.length} on ${ids.length === 1 ? 'the ticked route' : 'ticked routes'}${more}`
-      : d.at ? `none reporting on ticked routes${more}` : 'loading…');
+    const bits = [];
+    if (ids.length) bits.push(onRoutes ? `${onRoutes} on ${ids.length === 1 ? 'the ticked route' : 'ticked routes'}${more}` : d && d.at ? `none on ticked routes${more}` : 'loading…');
+    if (area) bits.push(a && a.tooWide ? 'zoom in further for every bus nearby' : `${nearby} ${ids.length ? 'more ' : ''}nearby`);
+    else if (mode === 'bus') bits.push('zoom in for every bus nearby');
+    busNote(bits.join(', '));
     const z = map.getZoom();
-    const want = new Set(ids.map(x => x.toLowerCase()));
-    for (const id of ids) { const o = lineObjs.get(`bus-${id}`); if (o && o.def.night) want.add(o.def.night); }
-    const seen = new Set();
-    for (const x of d.buses) {
-      if (!want.has(String(x.line).toLowerCase())) continue;
-      seen.add(x.id);
+    for (const x of list) {
       let m = busMarks.get(x.id);
       if (!m) {
         m = L.marker([x.lat, x.lon], { icon: busIcon(x, z), keyboard: false, zIndexOffset: 400 });
@@ -2534,7 +2556,7 @@
       m._close = z >= 12; m._pct = x.pct; m._line = x.line;
       m.setTooltipContent(busTip(x));
     }
-    for (const [id, m] of busMarks) if (!seen.has(id)) { busLayer.removeLayer(m); busMarks.delete(id); }
+    for (const [id, m] of busMarks) if (!seenIds.has(id)) { busLayer.removeLayer(m); busMarks.delete(id); }
     busCount = busMarks.size; updateCounts();
   }
   // Ticking or unticking several routes at once: one fetch.
@@ -2547,7 +2569,12 @@
     setTimeout(() => map.getContainer().classList.remove('bus-still'), 50);
     const z = map.getZoom();
     for (const m of busMarks.values()) if ((z >= 12) !== m._close) { m._close = z >= 12; m.setIcon(busIcon({ line: m._line, pct: m._pct }, z)); }
+    // Moving at street level (or zooming in or out of it): the buses in the new view.
+    const areaNow = wantArea();
+    if (areaNow || areaWas) { clearTimeout(busSoon); busSoon = setTimeout(loadBuses, 400); }
+    areaWas = areaNow;
   });
+  let areaWas = false;
   loadBuses();
 
   // ---------- the console header: clock and network figures ----------

@@ -929,6 +929,12 @@ const server = http.createServer((req, res) => {
     }).catch(e => { res.writeHead(502, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: e.message })); });
     return;
   }
+  if (p === '/api/buses/area') {
+    // Every bus in a street-level view: ?bbox=w,s,e,n
+    const box = String(url.searchParams.get('bbox') || '').split(',').map(Number);
+    buses.forArea(box, 6000).then(v => sendJson(res, 200, v)).catch(e => sendJson(res, 500, { error: e.message }));
+    return;
+  }
   if (p === '/api/buses') {
     // Only the buses on the routes asked for (the ones ticked in the list).
     if (!buses.enabled) { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end('{"enabled":false}'); }

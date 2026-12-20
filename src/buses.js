@@ -21,6 +21,18 @@ const LONDON = [-0.56, 51.27, 0.34, 51.70];
 const PER_ROUTE_MAX = 8;           // more routes than this: one London-wide fetch instead
 const PARALLEL = 4;
 
+// Every bus in view, for a map zoomed in to street level. The map is split
+// into fixed squares (about 1.4 km); a browser asks for the squares it can
+// see, everyone looking at the same place shares them, neighbouring squares
+// are fetched as one area, and a square nobody has looked at for two
+// minutes is dropped.
+const CELL_W = 0.02, CELL_H = 0.0125;
+const CELL_IDLE_MS = 2 * 60e3;
+const MAX_VIEW_CELLS = 30;        // a view bigger than this: zoom in first
+const MAX_CELLS = 400;            // squares wanted at once, across everyone
+const MAX_AREA_FETCHES = 8;       // areas fetched per round
+const cellKey = (lat, lon) => `${Math.floor(lon / CELL_W)}:${Math.floor(lat / CELL_H)}`;
+
 // SIRI-VM occupancy, where an operator sends it, as a rough % of seats.
 const OCC = { seatsAvailable: 40, standingAvailable: 90, full: 110 };
 
@@ -68,6 +80,9 @@ class Buses {
     this.busy = false;
     this.running = null;
     this.fetched = new Set();      // routes fetched at least once since they were wanted
+    this.cells = new Map();          // "x:y" -> last asked for
+    this.cellsFetched = new Set();
+    this.areaBuses = new Map();      // vehicle -> bus, from the squares
     if (this.key) this.start();
   }
 
@@ -116,9 +131,96 @@ class Buses {
   }
 
   async round(now, only) {
+    if (only && only.cells) return this.areaRound(now, only.cells);
+    await this.routeRound(now, only);
+    if (!only) await this.areaRound(now, null);
+  }
+
+  // Neighbouring squares as single areas: [[w, s, e, n, keys]], most
+  // recently wanted first, at most MAX_AREA_FETCHES of them.
+  clusters(keys) {
+    const left = new Set(keys), out = [];
+    for (const k of keys) {
+      if (!left.has(k)) continue;
+      left.delete(k);
+      const group = [k], stack = [k];
+      while (stack.length) {
+        const [x, y] = stack.pop().split(':').map(Number);
+        for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+          const n = `${x + dx}:${y + dy}`;
+          if (left.has(n)) { left.delete(n); group.push(n); stack.push(n); }
+        }
+      }
+      const xs = group.map(g => +g.split(':')[0]), ys = group.map(g => +g.split(':')[1]);
+      const t = Math.max(...group.map(g => (this.cells.get(g) || 0)));
+      out.push({ box: [Math.min(...xs) * CELL_W, Math.min(...ys) * CELL_H, (Math.max(...xs) + 1) * CELL_W, (Math.max(...ys) + 1) * CELL_H], keys: group, t });
+    }
+    return out.sort((a, b) => b.t - a.t).slice(0, MAX_AREA_FETCHES);
+  }
+
+  async areaRound(now, only) {
+    if (!this.key) return;
+    for (const [k, t] of this.cells) if (now - t > CELL_IDLE_MS) this.cells.delete(k);
+    for (const k of this.cellsFetched) if (!this.cells.has(k)) this.cellsFetched.delete(k);
+    if (!this.cells.size) { this.areaBuses.clear(); return; }
+    const keys = only ? [...only].filter(k => this.cells.has(k) && !this.cellsFetched.has(k)) : [...this.cells.keys()];
+    if (!keys.length) return;
+    const groups = this.clusters(keys);
+    const done = new Set(groups.flatMap(g => g.keys));
+    const seen = new Map();
+    let failed = null;
+    for (let i = 0; i < groups.length; i += PARALLEL) {
+      const lists = await Promise.all(groups.slice(i, i + PARALLEL).map(g =>
+        this.get(`boundingBox=${g.box.map(x => x.toFixed(4)).join(',')}`)
+          .then(xml => parse(xml, now)).catch(e => { failed = e.message; return []; })));
+      for (const list of lists) for (const b of list) if (done.has(cellKey(b.lat, b.lon))) seen.set(b.id, b);
+    }
+    for (const b of seen.values()) {
+      const prev = this.areaBuses.get(b.id);
+      b.prev = prev && (prev.lat !== b.lat || prev.lon !== b.lon) ? [prev.lat, prev.lon] : null;
+      this.areaBuses.set(b.id, b);
+    }
+    for (const [id, b] of this.areaBuses) {
+      const k = cellKey(b.lat, b.lon);
+      if (now - b.t > STALE_MS || !this.cells.has(k) || (done.has(k) && !seen.has(id))) this.areaBuses.delete(id);
+    }
+    for (const k of done) this.cellsFetched.add(k);
+    if (failed) this.error = failed;
+    this.lastAreaFetches = groups.length;
+  }
+
+  // Every bus in a view [w, s, e, n]. Squares not fetched yet get a quick
+  // round of their own, and the answer waits for it (up to `wait` ms).
+  async forArea(box, wait = 0, now = Date.now()) {
+    if (!this.enabled) return { enabled: false };
+    if (!Array.isArray(box) || box.length !== 4 || !box.every(Number.isFinite)) return { enabled: true, error: 'Bad area', buses: [] };
+    const [w, s, e, n] = box;
+    const x0 = Math.floor(w / CELL_W), x1 = Math.floor(e / CELL_W), y0 = Math.floor(s / CELL_H), y1 = Math.floor(n / CELL_H);
+    if (x1 < x0 || y1 < y0 || (x1 - x0 + 1) * (y1 - y0 + 1) > MAX_VIEW_CELLS) return { enabled: true, tooWide: true, buses: [] };
+    const fresh = new Set();
+    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
+      const k = `${x}:${y}`;
+      if (!this.cells.has(k) && this.cells.size >= MAX_CELLS) continue;
+      this.cells.set(k, now);
+      if (!this.cellsFetched.has(k)) fresh.add(k);
+    }
+    if (fresh.size) {
+      const p = this.poll(now, { cells: fresh }).catch(err => { this.error = err.message; });
+      if (wait) await Promise.race([p, new Promise(r => setTimeout(r, wait))]);
+    }
+    const out = [];
+    for (const b of this.areaBuses.values()) {
+      if (b.lat < s || b.lat > n || b.lon < w || b.lon > e) continue;
+      out.push({ id: b.id, line: b.line, dest: b.dest, op: b.op, lat: b.lat, lon: b.lon,
+        bearing: Number.isFinite(b.bearing) ? b.bearing : null, pct: b.pct, occ: b.occ, t: b.t });
+    }
+    return { enabled: true, buses: out, pending: [...fresh].filter(k => !this.cellsFetched.has(k)).length };
+  }
+
+  async routeRound(now, only) {
     if (!this.key) return;
     for (const [id, w] of this.wanted) if (now - w.t > IDLE_MS) this.wanted.delete(id);
-    if (!this.wanted.size) { this.buses.clear(); return; }
+    if (!this.wanted.size) { this.buses.clear(); this.fetched.clear(); return; }
     if (only) {
       only = new Set([...only].filter(id => this.wanted.has(id) && !this.fetched.has(id)));
       if (!only.size) return;
@@ -201,6 +303,7 @@ class Buses {
 
   summary() {
     return { enabled: this.enabled, at: this.at, routes: this.wanted.size, known: this.buses.size,
+      squares: this.cells.size, inSquares: this.areaBuses.size, areaFetches: this.lastAreaFetches || 0,
       lastCount: this.lastCount || 0, lastAreas: this.lastAreas || 0, error: this.error };
   }
 }
