@@ -66,6 +66,8 @@ class Buses {
     this.at = 0;
     this.error = null;
     this.busy = false;
+    this.running = null;
+    this.fetched = new Set();      // routes fetched at least once since they were wanted
     if (this.key) this.start();
   }
 
@@ -93,20 +95,38 @@ class Buses {
 
   // The areas to fetch: each route's own, or all London when many routes
   // (or one with no known shape) are wanted.
-  areas() {
-    const routes = [...this.wanted.values()];
+  areas(only = null) {
+    const routes = only ? [...only].map(id => this.wanted.get(id)).filter(Boolean) : [...this.wanted.values()];
     if (routes.length > PER_ROUTE_MAX || routes.some(r => !r.box)) return [LONDON];
     return routes.map(r => r.box);
   }
 
-  async poll(now = Date.now()) {
-    if (!this.key || this.busy) return;
+  // A round of fetching. The regular round covers every wanted route; a
+  // route someone has just ticked gets a round of its own (only its area),
+  // so its buses come straight away. Rounds never overlap: one asked for
+  // during another waits for it to finish.
+  poll(now = Date.now(), only = null) {
+    const run = async () => {
+      if (this.running) await this.running.catch(() => {});
+      if (this.running) return this.running.then(() => this.poll(Date.now(), only));
+      this.running = this.round(Date.now(), only).finally(() => { this.running = null; });
+      return this.running;
+    };
+    return run();
+  }
+
+  async round(now, only) {
+    if (!this.key) return;
     for (const [id, w] of this.wanted) if (now - w.t > IDLE_MS) this.wanted.delete(id);
     if (!this.wanted.size) { this.buses.clear(); return; }
+    if (only) {
+      only = new Set([...only].filter(id => this.wanted.has(id) && !this.fetched.has(id)));
+      if (!only.size) return;
+    }
     this.busy = true;
     try {
-      const areas = this.areas();
-      const want = new Set(this.wanted.keys());
+      const areas = this.areas(only);
+      const want = new Set(only || this.wanted.keys());
       let failed = null;
       const got = new Map();
       for (let i = 0; i < areas.length; i += PARALLEL) {
@@ -120,41 +140,50 @@ class Buses {
         b.prev = prev && (prev.lat !== b.lat || prev.lon !== b.lon) ? [prev.lat, prev.lon] : prev ? prev.prev : null;
         this.buses.set(b.id, b);
       }
+      const all = new Set(this.wanted.keys());
       for (const [id, b] of this.buses) {
-        if (now - b.t > STALE_MS || !want.has(String(b.line).toLowerCase())) this.buses.delete(id);
+        if (now - b.t > STALE_MS || !all.has(String(b.line).toLowerCase())) this.buses.delete(id);
       }
-      this.at = now;
+      for (const id of want) this.fetched.add(id);
+      for (const id of this.fetched) if (!all.has(id)) this.fetched.delete(id);
+      if (!only) { this.at = now; this.lastCount = got.size; this.lastAreas = areas.length; }
+      else if (!this.at) this.at = now;
       this.error = failed;
-      this.lastCount = got.size;
-      this.lastAreas = areas.length;
     } finally {
       this.busy = false;
     }
   }
 
   // The buses on some routes ([{ id, box: [w, s, e, n] }]). Remembers the
-  // routes, so the next rounds fetch them; a new one is fetched straight away.
-  forRoutes(routes, now = Date.now()) {
+  // routes, so the regular rounds fetch them. A route not fetched yet gets
+  // its own quick round, and the answer waits for it (up to `wait` ms), so
+  // the first look at a route already has its buses.
+  async forRoutes(routes, wait = 0, now = Date.now()) {
     if (!this.enabled) return { enabled: false };
-    let fresh = false;
-    const ids = new Set();
+    const ids = new Set(), fresh = new Set();
     for (const r of routes) {
       const id = String(r.id).toLowerCase();
       if (!id) continue;
       const box = Array.isArray(r.box) && r.box.length === 4 && r.box.every(Number.isFinite) ? r.box : null;
       ids.add(id);
       const had = this.wanted.get(id);
-      if (!had || (!had.box && box)) fresh = true;
+      if (!this.fetched.has(id)) fresh.add(id);
       this.wanted.set(id, { id, box: box || (had && had.box) || null, t: now });
     }
-    if (ids.size && (fresh || now - this.at > POLL_MS * 2)) this.poll(now).catch(err => { this.error = err.message; });
+    if (fresh.size) {
+      const p = this.poll(now, fresh).catch(err => { this.error = err.message; });
+      if (wait) await Promise.race([p, new Promise(r => setTimeout(r, wait))]);
+    } else if (ids.size && now - this.at > POLL_MS * 2) {
+      this.poll(now).catch(err => { this.error = err.message; });
+    }
     const out = [];
     for (const b of this.buses.values()) {
       if (!ids.has(String(b.line).toLowerCase())) continue;
       out.push({ id: b.id, line: b.line, dest: b.dest, op: b.op, lat: b.lat, lon: b.lon,
         bearing: Number.isFinite(b.bearing) ? b.bearing : null, pct: b.pct, occ: b.occ, t: b.t });
     }
-    return { enabled: true, at: this.at, error: this.error, buses: out };
+    const pending = [...ids].filter(id => !this.fetched.has(id)).length;
+    return { enabled: true, at: this.at, error: this.error, pending, buses: out };
   }
 
   // For checking what BODS answers: counts per line name and a sample of tags.

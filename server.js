@@ -917,11 +917,11 @@ const server = http.createServer((req, res) => {
   }
   if (p === '/api/busroute') {
     // One bus route's shape and stops; with live=1, the buses on it now.
-    busRoutes.route(url.searchParams.get('id')).then(r => {
+    busRoutes.route(url.searchParams.get('id')).then(async r => {
       if (!r) { res.writeHead(404, { 'Content-Type': 'application/json' }); return res.end('{"error":"No such route"}'); }
       let live;
       if (url.searchParams.get('live') === '1') {
-        const v = buses.forRoutes(withNight([{ id: r.id, box: busRouteBox(r) }]));
+        const v = await buses.forRoutes(withNight([{ id: r.id, box: busRouteBox(r) }]), 6000);
         live = { enabled: v.enabled, at: v.at || 0, buses: v.buses || [] };
       }
       res.writeHead(200, { 'Content-Type': 'application/json', ...(live ? {} : { 'Cache-Control': 'public, max-age=86400' }) });
@@ -936,8 +936,11 @@ const server = http.createServer((req, res) => {
       .map(x => x.trim()).filter(x => /^[a-z0-9-]{1,12}$/.test(x)))].slice(0, 40);
     // The route's own area when its shape is known; otherwise (TfL busy)
     // all of Greater London, which still finds it by its number.
-    Promise.all(ids.map(id => busRoutes.route(id).catch(() => null))).then(rs => {
-      const v = buses.forRoutes(withNight(ids.map((id, i) => ({ id, box: rs[i] ? busRouteBox(rs[i]) : null }))));
+    // A route's outline comes from a file kept for a week; one not kept yet
+    // isn't waited on for long (TfL can be slow), so the buses aren't held up.
+    const quick = id => Promise.race([busRoutes.route(id).catch(() => null), new Promise(r => setTimeout(() => r(null), 2500))]);
+    Promise.all(ids.map(quick)).then(async rs => {
+      const v = await buses.forRoutes(withNight(ids.map((id, i) => ({ id, box: rs[i] ? busRouteBox(rs[i]) : null }))), 6000);
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(v));
     }).catch(e => { res.writeHead(500, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: e.message })); });

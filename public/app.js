@@ -2510,6 +2510,8 @@
     if (mine !== busReq) return;
     if (!d.enabled) { clearBuses(); busNote('needs a free Bus Open Data key on the server'); return; }
     const more = all.length > ids.length ? ` (first ${ids.length} of ${all.length} routes)` : '';
+    // A route the server is still fetching: look again shortly rather than in 15 s.
+    if (d.pending) { clearTimeout(busTimer); busTimer = setTimeout(loadBuses, 3000); }
     busNote(d.buses.length ? `${d.buses.length} on ${ids.length === 1 ? 'the ticked route' : 'ticked routes'}${more}`
       : d.at ? `none reporting on ticked routes${more}` : 'loading…');
     const z = map.getZoom();
