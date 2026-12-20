@@ -1550,6 +1550,7 @@
       <div class="d-head"><span class="d-line-name" style="--c:${esc(d.colour)}">${esc(d.name)}</span>
         <button class="d-close" title="Close" aria-label="Close">&times;</button></div>
       <div class="d-toc">${esc(r.ends.slice(0, 2).join(' – '))}</div>
+      ${d.nightName ? `<p class="d-note">Runs as <b>${esc(d.nightName)}</b> overnight; its night buses are shown too, labelled ${esc(d.nightName)}.</p>` : ''}
       <div class="stats">
         <div><b>${live && live.enabled ? bl.length : '–'}</b><span>buses reporting now</span></div>
         <div><b>${r.stops.length}</b><span>stops, both ways</span></div>
@@ -1798,7 +1799,8 @@
               aria-label="Show ${esc(d.name)} on the map" title="Show or hide on the map">
             <i style="--c:${esc(d.colour)}"></i>
             <button type="button" class="lname" data-line="${esc(d.id)}"
-              title="${esc(d.between ? d.between + ' — ' : '')}Click for line information${d.approx ? ' (route partly approximate)' : ''}">${esc(d.name)}</button>
+              title="${esc(d.between ? d.between + ' — ' : '')}Click for line information${d.approx ? ' (route partly approximate)' : ''}">${esc(d.name)}${
+                d.nightName ? ` <small class="night-as" title="Runs as ${esc(d.nightName)} overnight">${esc(d.nightName)} at night</small>` : ''}</button>
           </div></li>`;
         }
       }
@@ -2512,6 +2514,7 @@
       : d.at ? `none reporting on ticked routes${more}` : 'loading…');
     const z = map.getZoom();
     const want = new Set(ids.map(x => x.toLowerCase()));
+    for (const id of ids) { const o = lineObjs.get(`bus-${id}`); if (o && o.def.night) want.add(o.def.night); }
     const seen = new Set();
     for (const x of d.buses) {
       if (!want.has(String(x.line).toLowerCase())) continue;

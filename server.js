@@ -296,6 +296,22 @@ function busRouteBox(r) {
   for (const pth of r.paths || []) for (const [la, lo] of pth) { w = Math.min(w, lo); e = Math.max(e, lo); s = Math.min(s, la); n = Math.max(n, la); }
   return w > e ? null : [w - 0.01, s - 0.01, e + 0.01, n + 0.01];
 }
+// A day route's overnight N route (29 -> n29), if TfL lists one.
+function nightOf(id) {
+  const l = busRoutes.listCache && busRoutes.listCache.routes;
+  const n = `n${id}`;
+  return !/^n\d/.test(id) && l && l.some(r => r.id === n) ? n : null;
+}
+// The routes to fetch buses for: each one asked for, plus its night route,
+// looked for in the day route's area (night routes often run a little further).
+function withNight(list) {
+  const out = [...list];
+  for (const r of list) {
+    const n = nightOf(r.id);
+    if (n && !out.some(x => x.id === n)) out.push({ id: n, box: r.box ? [r.box[0] - 0.03, r.box[1] - 0.03, r.box[2] + 0.03, r.box[3] + 0.03] : null });
+  }
+  return out;
+}
 const busRoutes = new BusRoutes({ dir: path.join(__dirname, 'data', 'state', 'busroutes'), log });
 if (!DEMO) busRoutes.list().catch(() => {});
 const planner = new Planner({ stats, getDarwin: () => stores.darwin, typical, numbatLinks, log, disruptions,
@@ -679,10 +695,15 @@ const server = http.createServer((req, res) => {
     if (stores.tube) out.push(...stores.tube.lineDefs());
     // London's bus routes, as lines without a shape: the browser fetches a
     // route's shape when it is ticked or opened.
+    // A day route that runs as an N route overnight (29 and N29) says so.
     busRoutes.list().catch(() => []).then(routes => {
+      const names = new Map((routes || []).map(r => [r.id, r.name]));
       for (const r of routes || []) {
+        const night = names.get(`n${r.id}`);
+        const day = /^n\d/.test(r.id) && names.get(r.id.slice(1));
         out.push({ id: `bus-${r.id}`, name: `Bus ${r.name}`, colour: '#e3342f', network: 'Buses', group: 'London buses',
-          lazy: true, bus: r.id, between: '', places: [], stops: 0, stations: [] });
+          lazy: true, bus: r.id, between: '', places: night ? [`N${r.name}`] : [], stops: 0, stations: [],
+          ...(night ? { night: `n${r.id}`, nightName: night } : {}), ...(day ? { dayName: day } : {}) });
       }
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=3600' });
       res.end(JSON.stringify(out));
@@ -900,7 +921,7 @@ const server = http.createServer((req, res) => {
       if (!r) { res.writeHead(404, { 'Content-Type': 'application/json' }); return res.end('{"error":"No such route"}'); }
       let live;
       if (url.searchParams.get('live') === '1') {
-        const v = buses.forRoutes([{ id: r.id, box: busRouteBox(r) }]);
+        const v = buses.forRoutes(withNight([{ id: r.id, box: busRouteBox(r) }]));
         live = { enabled: v.enabled, at: v.at || 0, buses: v.buses || [] };
       }
       res.writeHead(200, { 'Content-Type': 'application/json', ...(live ? {} : { 'Cache-Control': 'public, max-age=86400' }) });
@@ -916,7 +937,7 @@ const server = http.createServer((req, res) => {
     // The route's own area when its shape is known; otherwise (TfL busy)
     // all of Greater London, which still finds it by its number.
     Promise.all(ids.map(id => busRoutes.route(id).catch(() => null))).then(rs => {
-      const v = buses.forRoutes(ids.map((id, i) => ({ id, box: rs[i] ? busRouteBox(rs[i]) : null })));
+      const v = buses.forRoutes(withNight(ids.map((id, i) => ({ id, box: rs[i] ? busRouteBox(rs[i]) : null }))));
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(v));
     }).catch(e => { res.writeHead(500, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: e.message })); });

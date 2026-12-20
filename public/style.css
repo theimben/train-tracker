@@ -931,3 +931,4 @@ svg.crowd { display: block; margin: 6px 0 2px; }
 .ac-more .ac-out { font-size: 13px; color: var(--dim); }
 .pl-acct-btns { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-bottom: 6px; }
 .pl-link { padding: 0; font: inherit; color: var(--amber); background: none; border: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.lname .night-as { margin-left: 4px; padding: 0 4px; border-radius: 3px; font-size: 11px; font-weight: 600; color: #c9d6e2; background: #1b2a3a; white-space: nowrap; }
