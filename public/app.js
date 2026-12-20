@@ -1199,7 +1199,7 @@
     // Always one line of text, so ticking boxes never moves the list.
     const note = $('lines-note');
     if (note) note.textContent = anyLinesShown() ? MODES[mode].note
-      : mode === 'bus' ? 'Tick a route to see its buses.' : 'No lines ticked, so no trains are shown.';
+      : mode === 'bus' ? 'Tick a route to see its buses, or zoom in close to see every bus nearby.' : 'No lines ticked, so no trains are shown.';
     refreshAll();
   }
 
