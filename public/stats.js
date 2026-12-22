@@ -1,7 +1,11 @@
-// The stats page: a full-screen dashboard over the map, opened from the
-// sidebar. Four tabs - the network now and through the day, operators,
-// London's lines, and routes the person has chosen to track. Charts are
-// plain SVG drawn here, so there is nothing extra to download.
+// The stats page: a full-screen dashboard over the map. Five tabs:
+//   Today      how today compares with a usual day at this hour
+//   Over time  the network over a week, a month, a quarter or a year
+//   Operators  each train company over the same period, and its own page
+//   London     how reliable each line has been, and its own page
+//   Daily journeys  trains counted by line
+// The server keeps a record of every day (src/trends.js); this draws it.
+// Charts are plain SVG drawn here, so there is nothing extra to download.
 (() => {
   'use strict';
   const $ = id => document.getElementById(id);
@@ -12,7 +16,7 @@
   // Categorical slots, dark steps, validated against the card surface.
   const C = { blue: '#338ced', orange: '#e76624', aqua: '#00a888', yellow: '#d28e05' };
   // Status colours: kept for service state only, always with an icon and words.
-  const S = { good: '#0aac23', warning: '#fbb315', serious: '#f18a59', critical: '#dc3c3d' };
+  const S = { good: '#0aac23', warning: '#fbb315', serious: '#f18a59', critical: '#dc3c3d', night: '#4a6072' };
 
   // How busy, as on the map: one blue, dim to bright.
   const BUSY = [
@@ -33,7 +37,7 @@
     window.trainTracker.focusTrain(id);
   }
 
-  let data = null, tab = 'overview', timer = null, stations = null, allPlaces = null;
+  let data = null, tab = 'today', timer = null, stations = null, allPlaces = null;
   const overlay = $('stats');
 
   // ---------- small helpers ----------
@@ -217,7 +221,7 @@
   // surface gap between them.
   function barChart(host, { rows, max, fmt = v => v, colors, names, onClick }) {
     const W = Math.max(280, host.clientWidth);
-    const labelW = Math.min(190, Math.round(W * 0.36)), valW = 54, rowH = 26, barH = 14;
+    const labelW = Math.min(190, Math.round(W * (W < 460 ? 0.46 : 0.36))), valW = 54, rowH = 26, barH = 14;
     const H = rows.length * rowH + 6;
     const top = max ?? niceMax(Math.max(...rows.map(r => r.parts.reduce((a, b) => a + b, 0)), 1));
     const pw = W - labelW - valW - 8;
@@ -356,20 +360,6 @@
     host.appendChild(lg);
   }
 
-  function spark(points, color) {
-    const W = 120, H = 30;
-    const vs = points.map(p => p[1]).filter(Number.isFinite);
-    if (vs.length < 2) return '';
-    const lo = Math.min(...vs), hi = Math.max(...vs), t0 = points[0][0], t1 = points[points.length - 1][0];
-    const x = t => ((t - t0) / (t1 - t0 || 1)) * (W - 6) + 3;
-    const y = v => H - 4 - ((v - lo) / (hi - lo || 1)) * (H - 8);
-    const d = points.filter(p => Number.isFinite(p[1])).map((p, i) => `${i ? 'L' : 'M'}${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join('');
-    const l = points[points.length - 1];
-    return `<svg class="spark" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true">
-      <path d="${d}" fill="none" stroke="#6b7280" stroke-width="1.5" stroke-linejoin="round"/>
-      ${Number.isFinite(l[1]) ? `<circle cx="${x(l[0])}" cy="${y(l[1])}" r="3.5" fill="${color}"/>` : ''}</svg>`;
-  }
-
   // ---------- tabs ----------
 
   function tiles(list) {
@@ -378,181 +368,478 @@
     d.innerHTML = list.map(t => `<div class="st-tile">
       <span class="lab">${esc(t.label)}</span>
       <span class="big">${esc(t.value)}${t.unit ? `<small>${esc(t.unit)}</small>` : ''}</span>
+      ${t.html || ''}
       ${t.note ? `<span class="note">${esc(t.note)}</span>` : ''}
-      ${t.spark || ''}</div>`).join('');
+</div>`).join('');
     return d;
   }
 
-  function today(h) {
-    const mid = londonMidnight();
-    return h.filter(x => x.t >= mid);
+  // ---------- the record over time ----------
+
+  // Fetched once and kept for a minute; drawn from what is held while a
+  // fresher copy is fetched.
+  const held = new Map();
+  function get(url) {
+    const h = held.get(url) || {};
+    if (!h.busy && (!h.at || Date.now() - h.at > (h.data ? 60000 : 10000))) {
+      h.busy = true;
+      held.set(url, h);
+      fetch(url).then(r => (r.ok ? r.json() : null)).catch(() => null).then(d => {
+        const changed = !h.data || (d && JSON.stringify(d) !== JSON.stringify(h.data));
+        h.busy = false; h.at = Date.now();
+        if (d) h.data = d; else h.failed = true;
+        if (changed && !overlay.hidden && h.wanted === view()) redraw();
+      });
+    }
+    h.wanted = view();
+    return h.data || null;
+  }
+  const waiting = url => empty((held.get(url) || {}).failed ? 'Could not load this. It will try again shortly.' : 'Loading…');
+
+  let range = 30, metric = 'on', todayMetric = 'on', opView = null, opSort = { k: 'on', dir: -1 };
+  try { const r = +localStorage.getItem('traintracker.statsRange'); if ([7, 30, 90, 365].includes(r)) range = r; } catch { /* fine */ }
+  const RANGES = { 7: '7 days', 30: '30 days', 90: '90 days', 365: 'Year' };
+  const RANGE_WORDS = { 7: 'last 7 days', 30: 'last 30 days', 90: 'last 90 days', 365: 'last year' };
+
+  const pct = v => (v == null ? '–' : `${v}%`);
+  // What can be charted. `good` is which way is better.
+  const METRICS = {
+    on: { name: 'Running on time', color: C.blue, fmt: v => `${Math.round(v * 10) / 10}%`, good: 1, unit: 'points', top: 100,
+      note: 'Passenger trains within 5 minutes of the timetable, checked every five minutes from 05:00 to midnight' },
+    late: { name: 'Average delay', color: C.orange, fmt: v => `${Math.round(v * 10) / 10} min`, good: -1, unit: 'min',
+      note: 'Average minutes late across every passenger train running' },
+    ppm: { name: 'Official punctuality', color: C.aqua, fmt: v => `${Math.round(v * 10) / 10}%`, good: 1, unit: 'points', top: 100,
+      note: "Network Rail's measure: trains that reached their destination within 5 minutes, or 10 for long distance. Cancelled trains count against it" },
+    cvl: { name: 'Cancelled or very late', color: C.yellow, fmt: v => `${Math.round(v * 10) / 10}%`, good: -1, unit: 'points',
+      note: "Share of the day's trains cancelled or very late, from Network Rail" },
+    trains: { name: 'Trains running', color: '#7f9bb3', fmt: v => num(Math.round(v)), good: 0, unit: '',
+      note: 'Average number of trains on the map at once, of every kind' },
+  };
+  const dayDate = d => new Date(`${d}T12:00:00Z`);
+  const dayShort = d => dayDate(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+  const dayLong = d => dayDate(d).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+  const isWeekend = d => [0, 6].includes(dayDate(d).getUTCDay());
+
+  // "1.2 points better", with an arrow for which way the number moved.
+  function delta(now, before, m) {
+    if (now == null || before == null) return '';
+    const d = Math.round((now - before) * 10) / 10;
+    if (Math.abs(d) < (m.unit === 'min' ? 0.1 : 0.3)) return '<span class="dl">No real change</span>';
+    const better = d * m.good > 0;
+    const size = `${Math.abs(d)}${m.unit ? ` ${m.unit === 'points' && Math.abs(d) === 1 ? 'point' : m.unit}` : ''}`;
+    return `<span class="dl ${m.good ? (better ? 'better' : 'worse') : ''}">${d > 0 ? '▲' : '▼'} ${size}${m.good ? (better ? ' better' : ' worse') : d > 0 ? ' more' : ' fewer'}</span>`;
   }
 
-  function renderOverview(el) {
-    const n = data.now, hist = today(data.history), mid = londonMidnight(), now = Date.now();
-    const series = (fn) => hist.map(h => [h.t, fn(h)]);
+  function pills(options, value, onPick, label) {
+    const d = document.createElement('div');
+    d.className = 'st-pills';
+    d.setAttribute('role', 'group');
+    d.setAttribute('aria-label', label);
+    d.innerHTML = Object.entries(options).map(([k, name]) => `<button type="button" data-k="${esc(k)}" aria-pressed="${String(k) === String(value)}">${esc(name)}</button>`).join('');
+    for (const b of d.querySelectorAll('button')) b.onclick = () => onPick(b.dataset.k);
+    return d;
+  }
+  // The period, above everything it applies to.
+  function rangeBar(d) {
+    const bar = document.createElement('div');
+    bar.className = 'st-rangebar';
+    bar.appendChild(pills(RANGES, range, k => {
+      range = +k;
+      try { localStorage.setItem('traintracker.statsRange', k); } catch { /* fine */ }
+      redraw();
+    }, 'Period'));
+    if (d && d.days < d.range) {
+      bar.insertAdjacentHTML('beforeend', `<span>${d.days} day${d.days === 1 ? '' : 's'} recorded so far, since ${esc(dayShort(d.first))}</span>`);
+    }
+    return bar;
+  }
+
+  // One measure by day (or by week), with the period's average and, for an
+  // operator, the whole network behind it.
+  function dayChart(host, { rows, m, avg, other, otherName, name }) {
+    const W = Math.max(280, host.clientWidth), H = 250;
+    const p = { l: 44, r: 16, t: 14, b: 26 };
+    const pw = W - p.l - p.r, ph = H - p.t - p.b;
+    const vals = rows.map(r => r.v).concat(other ? rows.map(r => r.o) : [], avg ?? []).filter(Number.isFinite);
+    let lo = 0, hi = niceMax(Math.max(...vals, 0.1));
+    if (m.top) {
+      // A percentage near the top: start just under the lowest point.
+      hi = 100;
+      const min = Math.min(...vals), step = 100 - min < 9 ? 2 : 100 - min < 18 ? 5 : 10;
+      lo = Math.max(0, Math.floor((min - 0.5) / step) * step);
+    } else if (!m.good) lo = 0;
+    const n = rows.length, slot = pw / n;
+    const x = i => p.l + slot * (i + 0.5), y = v => p.t + ph - ((v - lo) / (hi - lo)) * ph;
+    const root = svg('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, class: 'st-svg', role: 'img', 'aria-label': `${m.name} by ${rows[0].week ? 'week' : 'day'}` });
+    if (!rows[0].week && n <= 45) rows.forEach((r, i) => { if (isWeekend(r.d)) root.append(svg('rect', { x: x(i) - slot / 2, y: p.t, width: slot, height: ph, class: 'band' })); });
+    const ticks = m.top ? (hi - lo <= 12 ? 2 : hi - lo <= 30 ? 5 : hi - lo <= 60 ? 10 : 25) : (hi - lo) / 4;
+    for (let v = lo, i = 0; v <= hi + 1e-9; v += ticks, i++) {
+      root.append(svg('line', { x1: p.l, x2: W - p.r, y1: y(v), y2: y(v), class: i ? 'grid' : 'axis' }));
+      const t = svg('text', { x: p.l - 6, y: y(v) + 4, class: 'tick', 'text-anchor': 'end' });
+      t.textContent = m.top ? `${v}%` : m.unit === 'min' ? `${Math.round(v * 10) / 10}` : m.fmt(v);
+      root.append(t);
+    }
+    const every = Math.ceil(n / Math.max(2, Math.floor(pw / (n <= 8 ? 44 : 62))));
+    rows.forEach((r, i) => {
+      if ((n - 1 - i) % every) return;
+      const t = svg('text', { x: Math.min(x(i), W - 18), y: H - 6, class: 'tick', 'text-anchor': 'middle' });
+      t.textContent = n <= 8 && !r.week ? dayDate(r.d).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', timeZone: 'UTC' }) : dayShort(r.d);
+      root.append(t);
+    });
+    const path = f => { let d = '', pen = false; rows.forEach((r, i) => { const v = f(r); if (!Number.isFinite(v)) { pen = false; return; } d += `${pen ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`; pen = true; }); return d; };
+    if (other) root.append(svg('path', { d: path(r => r.o), fill: 'none', stroke: '#6f8798', 'stroke-width': 2, 'stroke-linejoin': 'round' }));
+    if (Number.isFinite(avg)) root.append(svg('line', { x1: p.l, x2: W - p.r, y1: y(avg), y2: y(avg), class: 'avg' }));
+    // Today isn't finished, so its stretch is dashed and its point hollow.
+    root.append(svg('path', { d: path(r => (r.partial && r === rows[n - 1] ? null : r.v)), fill: 'none', stroke: m.color, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
+    const last = rows[n - 1], before = rows[n - 2];
+    if (last.partial && before && Number.isFinite(last.v) && Number.isFinite(before.v)) {
+      root.append(svg('path', { d: `M${x(n - 2)},${y(before.v)}L${x(n - 1)},${y(last.v)}`, stroke: m.color, 'stroke-width': 2, 'stroke-dasharray': '3 4', fill: 'none' }));
+    }
+    rows.forEach((r, i) => {
+      if (!Number.isFinite(r.v) || (n > 45 && i !== n - 1)) return;
+      root.append(svg('circle', { cx: x(i), cy: y(r.v), r: 4, fill: r.partial ? 'var(--st-card)' : m.color, stroke: r.partial ? m.color : 'var(--st-card)', 'stroke-width': 2 }));
+    });
+    const cross = svg('line', { y1: p.t, y2: p.t + ph, class: 'cross', visibility: 'hidden' });
+    const hit = svg('rect', { x: p.l, y: p.t, width: pw, height: ph, fill: 'transparent' });
+    root.append(cross, hit);
+    hit.addEventListener('pointermove', e => {
+      const i = Math.min(n - 1, Math.max(0, Math.floor((e.clientX - root.getBoundingClientRect().left - p.l) / slot)));
+      const r = rows[i];
+      cross.setAttribute('x1', x(i)); cross.setAttribute('x2', x(i)); cross.setAttribute('visibility', 'visible');
+      showTip(`<div class="when">${r.week ? `Week of ${esc(dayShort(r.d))}` : esc(dayLong(r.d))}${r.partial && i === n - 1 ? ' (so far)' : r.partial ? ' (part of the day recorded)' : ''}</div>
+        <div class="row"><i style="background:${m.color}"></i><b>${Number.isFinite(r.v) ? esc(m.fmt(r.v)) : 'Not recorded'}</b><span>${esc(name || m.name)}</span></div>
+        ${other && Number.isFinite(r.o) ? `<div class="row"><i style="background:#6f8798"></i><b>${esc(m.fmt(r.o))}</b><span>${esc(otherName)}</span></div>` : ''}`, e.clientX, e.clientY);
+    });
+    hit.addEventListener('pointerleave', () => { cross.setAttribute('visibility', 'hidden'); hideTip(); });
+    host.appendChild(root);
+    host.insertAdjacentHTML('beforeend', `<div class="st-legend"><span><i class="ln" style="background:${m.color}"></i>${esc(name || m.name)}</span>
+      ${other ? `<span><i class="ln" style="background:#6f8798"></i>${esc(otherName)}</span>` : ''}
+      ${Number.isFinite(avg) ? `<span><i class="ln dash"></i>Average, ${esc(m.fmt(avg))}</span>` : ''}
+      ${last.partial ? '<span><i class="dt hollow"></i>Today so far</span>' : ''}</div>`);
+  }
+
+  // Hours along the bottom: today (or an operator's week) against a band.
+  function hourChart(host, { m, lines, bandOf, nowHour }) {
+    const W = Math.max(280, host.clientWidth), H = 250, h0 = 5, h1 = 24;
+    const p = { l: 44, r: 16, t: 14, b: 26 };
+    const pw = W - p.l - p.r, ph = H - p.t - p.b;
+    const vals = lines.flatMap(s => s.points.map(q => q[1])).concat((bandOf || []).flatMap(b => [b[1], b[2]])).filter(Number.isFinite);
+    let lo = 0, hi = niceMax(Math.max(...vals, 0.1));
+    if (m.top) {
+      hi = 100;
+      const min = Math.min(...vals), step = 100 - min < 9 ? 2 : 100 - min < 18 ? 5 : 10;
+      lo = Math.max(0, Math.floor((min - 0.5) / step) * step);
+    }
+    const x = h => p.l + ((h - h0) / (h1 - h0)) * pw, y = v => p.t + ph - ((v - lo) / (hi - lo)) * ph;
+    const root = svg('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, class: 'st-svg', role: 'img', 'aria-label': `${m.name} by time of day` });
+    const ticks = m.top ? (hi - lo <= 12 ? 2 : hi - lo <= 30 ? 5 : hi - lo <= 60 ? 10 : 25) : (hi - lo) / 4;
+    for (let v = lo, i = 0; v <= hi + 1e-9; v += ticks, i++) {
+      root.append(svg('line', { x1: p.l, x2: W - p.r, y1: y(v), y2: y(v), class: i ? 'grid' : 'axis' }));
+      const t = svg('text', { x: p.l - 6, y: y(v) + 4, class: 'tick', 'text-anchor': 'end' });
+      t.textContent = m.top ? `${v}%` : m.unit === 'min' ? `${Math.round(v * 10) / 10}` : m.fmt(v);
+      root.append(t);
+    }
+    for (let h = 6; h < 24; h += W < 460 ? 6 : 3) {
+      const t = svg('text', { x: x(h), y: H - 6, class: 'tick', 'text-anchor': 'middle' });
+      t.textContent = `${String(h).padStart(2, '0')}:00`;
+      root.append(t);
+    }
+    if (bandOf && bandOf.length > 1) {
+      const up = bandOf.map(b => `${x(b[0]).toFixed(1)},${y(Math.min(hi, b[2])).toFixed(1)}`), dn = bandOf.map(b => `${x(b[0]).toFixed(1)},${y(Math.max(lo, b[1])).toFixed(1)}`).reverse();
+      root.append(svg('path', { d: `M${up.join('L')}L${dn.join('L')}Z`, class: 'usual' }));
+    }
+    for (const s of lines) {
+      const pts = s.points.filter(q => Number.isFinite(q[1]));
+      if (!pts.length) continue;
+      root.append(svg('path', { d: pts.map((q, i) => `${i ? 'L' : 'M'}${x(q[0]).toFixed(1)},${y(q[1]).toFixed(1)}`).join(''), fill: 'none', stroke: s.color, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
+      if (s.dot) { const q = pts[pts.length - 1]; root.append(svg('circle', { cx: x(q[0]), cy: y(q[1]), r: 4, fill: s.color, stroke: 'var(--st-card)', 'stroke-width': 2 })); }
+    }
+    if (nowHour != null) root.append(svg('line', { x1: x(nowHour), x2: x(nowHour), y1: p.t, y2: p.t + ph, class: 'grid' }));
+    const cross = svg('line', { y1: p.t, y2: p.t + ph, class: 'cross', visibility: 'hidden' });
+    const hit = svg('rect', { x: p.l, y: p.t, width: pw, height: ph, fill: 'transparent' });
+    root.append(cross, hit);
+    hit.addEventListener('pointermove', e => {
+      const h = h0 + ((e.clientX - root.getBoundingClientRect().left - p.l) / pw) * (h1 - h0);
+      cross.setAttribute('x1', x(h)); cross.setAttribute('x2', x(h)); cross.setAttribute('visibility', 'visible');
+      const near = pts => { let b = null; for (const q of pts) if (Number.isFinite(q[1]) && (!b || Math.abs(q[0] - h) < Math.abs(b[0] - h))) b = q; return b && Math.abs(b[0] - h) < 0.8 ? b : null; };
+      const mins = Math.max(0, Math.round(h * 12) * 5);
+      const b = bandOf && near(bandOf.map(q => [q[0], q[1], q[2]]));
+      showTip(`<div class="when">${String(Math.floor(mins / 60) % 24).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}</div>${lines.map(s => { const q = near(s.points);
+        return q ? `<div class="row"><i style="background:${s.color}"></i><b>${esc(m.fmt(q[1]))}</b><span>${esc(s.name)}</span></div>` : ''; }).join('')}${
+        b ? `<span>Usually between ${esc(m.fmt(b[1]))} and ${esc(m.fmt(b[2]))}</span>` : ''}`, e.clientX, e.clientY);
+    });
+    hit.addEventListener('pointerleave', () => { cross.setAttribute('visibility', 'hidden'); hideTip(); });
+    host.appendChild(root);
+    host.insertAdjacentHTML('beforeend', `<div class="st-legend">${lines.map(s => `<span><i class="ln" style="background:${s.color}"></i>${esc(s.name)}</span>`).join('')}
+      ${bandOf && bandOf.length > 1 ? '<span><i class="rng"></i>Usual range</span>' : ''}</div>`);
+  }
+
+  // ---------- Today ----------
+
+  function renderToday(el) {
+    const n = data.now, url = '/api/trends/today', d = get(url);
+    if (!d) { el.appendChild(waiting(url)); return; }
+    const lines = (data.tfl.lines || []), badLines = lines.filter(l => isBad(level(l.severity)));
+    const kinds = d.days ? `the last ${d.days === 1 ? d.kind : `${d.days} ${d.kind}s`}` : null;
+    const diff = d.soFar.on != null && d.usual.on != null ? Math.round((d.soFar.on - d.usual.on) * 10) / 10 : null;
+
+    // The answer first, in a sentence.
+    const say = document.createElement('div');
+    say.className = 'st-say';
+    const word = diff == null ? null : diff >= 1 ? ['better', 'Trains are running better than usual today'] : diff <= -1 ? ['worse', 'Trains are running worse than usual today'] : ['', 'Trains are running about as usual today'];
+    const rough = d.ops.length && d.ops[0].diff <= -3 ? d.ops[0] : null;
+    say.innerHTML = `<h3 class="${word ? word[0] : ''}">${word ? word[1] : d.hour < 5 ? 'The day’s trains are just getting going' : 'Today so far'}</h3>
+      <p>${d.soFar.on != null ? `${d.soFar.on}% have been within 5 minutes of the timetable${kinds && d.usual.on != null ? `, against ${d.usual.on}% by this time on ${kinds}` : ''}.` : 'The figures start at 05:00.'}
+      ${rough ? ` ${esc(rough.name)} is furthest below its usual, ${Math.abs(rough.diff)} points down.` : ''}
+      ${lines.length ? badLines.length ? ` In London, ${badLines.length} of ${lines.length} lines ${badLines.length === 1 ? 'has' : 'have'} problems right now.` : ' Every London line is running normally.' : ''}</p>`;
+    el.appendChild(say);
+
+    const u = d.usualNow || {}, hh = `${String(d.hour).padStart(2, '0')}:00`;
     el.appendChild(tiles([
-      { label: 'On time right now', value: n.onTimePct == null ? '–' : n.onTimePct.toFixed(1), unit: n.onTimePct == null ? '' : '%',
-        note: `${num(n.timed)} passenger trains with a delay figure`, spark: spark(series(h => h.onTime), C.blue) },
-      { label: 'Average delay', value: n.avgLate == null ? '–' : n.avgLate.toFixed(1), unit: n.avgLate == null ? '' : ' min',
-        note: `${num(n.late15)} trains 15+ min late`, spark: spark(series(h => h.avgLate), C.orange) },
-      { label: 'Trains on the map', value: num(n.onMap),
-        note: `${num(n.types.passenger)} passenger · ${num(n.types.freight)} freight · ${num(n.types.tfl)} TfL`, spark: spark(series(h => h.onMap), C.aqua) },
-      ...(data.rtppm && data.rtppm.national && data.rtppm.national.ppm != null ? [{
-        label: 'Official punctuality today (PPM)', value: String(data.rtppm.national.ppm), unit: '%',
-        note: `${num(data.rtppm.national.onTime)} of ${num(data.rtppm.national.total)} trains on time · last hour ${data.rtppm.national.rolling ?? '–'}%`,
-        spark: spark(series(h => h.ppm), C.blue) }] : []),
-      { label: 'Cancelled today', value: num(n.cancellations.cancelled),
-        note: n.cancellations.trains ? `of ${num(n.cancellations.trains)} timetabled · ${num(n.cancellations.part)} part-cancelled` : 'Waiting for the timetable',
-        spark: spark(series(h => h.cancelled), C.yellow) },
+      { label: 'On time right now', value: n.onTimePct == null ? '–' : n.onTimePct.toFixed(1), unit: n.onTimePct == null ? '' : '%', html: delta(n.onTimePct, u.on, METRICS.on),
+        note: u.on != null ? `usually ${u.on}% around ${hh}` : `${num(n.timed)} trains measured` },
+      { label: 'Average delay right now', value: n.avgLate == null ? '–' : n.avgLate.toFixed(1), unit: n.avgLate == null ? '' : ' min', html: delta(n.avgLate, u.late, METRICS.late),
+        note: `${u.late != null ? `usually ${u.late} min · ` : ''}${num(n.late15)} trains 15+ min late` },
+      { label: 'Cancelled or very late today', value: d.cvl ? ((100 * d.cvl.n) / d.cvl.tot).toFixed(1) : '–', unit: d.cvl ? '%' : '', html: d.cvl && d.cvl.usual != null ? delta((100 * d.cvl.n) / d.cvl.tot, d.cvl.usual, METRICS.cvl) : '',
+        note: d.cvl ? `${num(d.cvl.n)} of ${num(d.cvl.tot)} trains so far` : 'Waiting for Network Rail’s figures' },
+      { label: 'London lines running normally', value: lines.length ? String(lines.length - badLines.length) : '–', unit: lines.length ? ` of ${lines.length}` : '',
+        note: badLines.length ? badLines.map(l => l.name).join(', ') : lines.length ? 'No problems reported' : '' },
     ]));
 
     const grid = document.createElement('div');
     grid.className = 'st-grid';
     el.appendChild(grid);
-    const enough = hist.length >= 2;
-    grid.appendChild(card('On time through the day', `Passenger trains within ${data.onTimeMinutes} minutes of the timetable, sampled every 5 minutes`,
-      enough ? host => lineChart(host, {
-        series: [{ name: 'On time', color: C.blue, points: series(h => h.onTime) }],
-        // Start the scale just below the day's lowest point, on a round ten,
-        // so a dip is visible rather than flattened against 0-100.
-        from: mid, to: now, yMax: 100, yFmt: v => `${Math.round(v)}%`, wash: true,
-        yMin: Math.max(0, Math.floor((Math.min(...hist.map(h => h.onTime).filter(Number.isFinite), 100) - 5) / 10) * 10),
-      }) : empty('Building up: the first points are recorded five minutes after the server starts, then every five minutes.'),
-      enough ? { head: ['Time', 'On time', 'Average delay'], rows: hist.map(h => [hhmm(h.t), h.onTime == null ? '–' : `${h.onTime}%`, h.avgLate == null ? '–' : `${h.avgLate} min`]) } : null, 'wide'));
 
-    grid.appendChild(card('Trains on the map', 'By type, through the day',
-      enough ? host => lineChart(host, {
-        series: [
-          { name: 'Passenger', color: C.blue, points: series(h => h.types.passenger) },
-          { name: 'TfL', color: C.yellow, points: series(h => h.types.tfl) },
-          { name: 'Freight', color: C.orange, points: series(h => h.types.freight) },
-          { name: 'Empty & other', color: C.aqua, points: series(h => h.types.other) },
-        ],
-        from: mid, to: now, yFmt: compact,
-      }) : empty('Building up through the day.'),
-      enough ? { head: ['Time', 'Passenger', 'TfL', 'Freight', 'Other'], rows: hist.map(h => [hhmm(h.t), h.types.passenger, h.types.tfl, h.types.freight, h.types.other]) } : null));
+    const m = METRICS[todayMetric], ix = { on: 1, late: 2, ppm: 3, trains: 4 }[todayMetric];
+    const hourOf = t => { const q = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(t)).split(':'); return +q[0] + q[1] / 60; };
+    const pts = d.points.map(q => [hourOf(q[0]), q[ix]]);
+    const usual = d.hours.filter(h => h[todayMetric]);
+    const c = card(`Today against a usual ${d.kind}`, `${m.note}${d.days ? `. Usual is ${kinds}.` : ''}`,
+      pts.length > 1 ? host => hourChart(host, { m, nowHour: null,
+        lines: [...(usual.length ? [{ name: 'Usual', color: '#6f8798', points: usual.map(h => [h.h + 0.5, h[todayMetric][0]]) }] : []), { name: 'Today', color: m.color, points: pts, dot: true }],
+        bandOf: d.days >= 3 ? usual.map(h => [h.h + 0.5, h[todayMetric][1], h[todayMetric][2]]) : null })
+        : empty('The day’s chart starts at 05:00.'),
+      { head: ['Hour', 'Today', 'Usual'], rows: d.hours.map(h => { const a = pts.filter(q => Math.floor(q[0]) === h.h && Number.isFinite(q[1])); return [`${String(h.h).padStart(2, '0')}:00`, a.length ? m.fmt(a.reduce((x, q) => x + q[1], 0) / a.length) : '–', h[todayMetric] ? m.fmt(h[todayMetric][0]) : '–']; }) }, 'wide');
+    c.querySelector('header').after(pills(Object.fromEntries(['on', 'late', 'ppm', 'trains'].map(k => [k, METRICS[k].name])), todayMetric, k => { todayMetric = k; redraw(); }, 'Measure'));
+    grid.appendChild(c);
 
-    grid.appendChild(card('Average delay through the day', 'Minutes late, across every passenger train with a delay figure',
-      enough ? host => lineChart(host, {
-        series: [{ name: 'Average delay', color: C.orange, points: series(h => h.avgLate) }],
-        from: mid, to: now, yFmt: v => `${Math.round(v * 10) / 10}`, wash: true,
-      }) : empty('Building up through the day.'), null));
+    // Who is having a bad day, against their own usual rather than each other.
+    const worse = d.ops.filter(o => o.diff <= -1).slice(0, 7);
+    const box = document.createElement('div');
+    box.className = 'st-ops-today';
+    box.innerHTML = worse.length ? worse.map(o => `<button type="button" data-op="${esc(o.name)}"><span class="nm">${esc(o.name)}</span>
+        <span class="v"><b>${o.on}%</b> usually ${o.usual}%</span><span class="dl worse">▼ ${Math.abs(o.diff)}</span></button>`).join('')
+      : `<p class="st-empty">${d.ops.length ? 'No operator is running noticeably below its usual.' : 'Needs a few days of records to know what is usual.'}</p>`;
+    for (const b of box.querySelectorAll('[data-op]')) b.onclick = () => openOperator(b.dataset.op);
+    grid.appendChild(card('Operators having a bad day', 'On time so far today, against each operator’s own usual at these hours, in percentage points', box,
+      d.ops.length ? { head: ['Operator', 'Today', 'Usual', 'Difference'], rows: d.ops.map(o => [o.name, pct(o.on), pct(o.usual), o.diff > 0 ? `+${o.diff}` : o.diff]) } : null));
 
-    // Most delayed, as a list you can click to find the train.
+    grid.appendChild(causesCard(d.causes, 'What’s holding trains up today', 'Trains with a reason given by their operator for running late or being cancelled'));
+
     const list = document.createElement('div');
     list.className = 'st-worst';
     if (!n.worst.length) list.appendChild(empty('No passenger train is five or more minutes late right now.'));
     else {
-      list.innerHTML = n.worst.map(w => `<button type="button" data-id="${esc(w.id)}">
+      list.innerHTML = n.worst.slice(0, 9).map(w => `<button type="button" data-id="${esc(w.id)}">
         <span class="late">+${w.var}<small> min</small></span>
         <span class="who"><b>${esc(w.hc)}</b> ${esc(w.toc || '')}</span>
         <span class="where">${esc(w.at)}</span></button>`).join('');
-      for (const b of list.querySelectorAll('button')) {
-        b.onclick = () => { close(); window.trainTracker && window.trainTracker.focusTrain(b.dataset.id); };
-      }
+      for (const b of list.querySelectorAll('button')) b.onclick = () => openOnMap(b.dataset.id);
     }
-    grid.appendChild(card('Most delayed right now', 'Click one to find it on the map', list, null, 'wide'));
+    grid.appendChild(card('Most delayed right now', 'Choose one to find it on the map', list, null, 'wide'));
 
     // Disruption now, from National Rail.
-    const inc = (data.incidents || []).filter(i => !i.planned);
-    const eng = (data.incidents || []).filter(i => i.planned);
-    const box = document.createElement('div');
-    box.className = 'st-incs';
-    box.innerHTML = inc.length ? inc.map(i => `<div class="st-inc"><b>${esc(i.summary)}</b>
+    const inc = (data.incidents || []).filter(i => !i.planned), eng = (data.incidents || []).filter(i => i.planned);
+    const ib = document.createElement('div');
+    ib.className = 'st-incs';
+    ib.innerHTML = inc.length ? inc.map(i => `<div class="st-inc"><b>${esc(i.summary)}</b>
         <span>${esc(i.operators.map(o => o.name).join(', '))}${i.routes ? ` · ${esc(i.routes)}` : ''}</span></div>`).join('')
       : '<p class="st-empty">No unplanned disruption reported right now.</p>';
     grid.appendChild(card('Disruption now', `${inc.length} unplanned problem${inc.length === 1 ? '' : 's'} and ${eng.length} engineering works or planned changes in force, from National Rail`,
-      box, eng.length ? { head: ['Engineering works and planned changes', 'Operators', 'Until'], rows: eng.map(i => [i.summary, i.operators.map(o => o.name).join(', '), i.end ? day(i.end) : '–']) } : null, 'wide'));
+      ib, eng.length ? { head: ['Engineering works and planned changes', 'Operators', 'Until'], rows: eng.map(i => [i.summary, i.operators.map(o => o.name).join(', '), i.end ? day(i.end) : '–']) } : null));
 
-    // Passengers: an estimate from the published yearly totals.
-    const P = data.passengers;
-    if (P) {
-      const modes = P.modes;
-      const share = P.shareSoFar;
-      grid.appendChild(card('Passenger journeys today (estimate)',
-        `Yearly totals spread over the year and weighted for a ${new Date().toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'Europe/London' })}${share != null ? `; about ${Math.round(share * 100)}% of a usual day's travel has happened by now` : ''}`,
-        host => barChart(host, {
-          rows: modes.map(m => ({ label: m.name, value: m.today, parts: share != null ? [m.soFar, m.today - m.soFar] : [m.today],
-            tip: `<b>About ${compact(m.today)}</b> journeys today${m.soFar != null ? `, ${compact(m.soFar)} so far` : ''}<br><span>${esc(m.name)}: ${(m.n / 1e6).toLocaleString('en-GB', { maximumFractionDigits: 1 })} million a year (${esc(m.period)}, ${esc(m.source)}) · ${compact(m.perDay)} on an average day</span>` })),
-          fmt: v => `~${compact(v)}`, colors: [C.blue, '#2b4a6e'], names: share != null ? ['So far today', 'Still to come'] : null,
-        }),
-        { head: ['Network', 'Today (est.)', 'So far (est.)', 'Average day', 'A year', 'Period', 'Source'],
-          rows: modes.map(m => [m.name, `~${m.today.toLocaleString('en-GB')}`, m.soFar != null ? `~${m.soFar.toLocaleString('en-GB')}` : '–', m.perDay.toLocaleString('en-GB'), `${(m.n / 1e6).toLocaleString('en-GB', { maximumFractionDigits: 1 })}m`, m.period, m.source]) },
-        'wide'));
-    }
-
-    // How full: one blue, light to dark, by level.
-    const BUSY = [[29, 'Plenty of seats', '#9dc8f7'], [59, 'Some seats free', '#519ced'], [84, 'Busy', '#2370cd'], [Infinity, 'Very busy', '#0e3d7e']];
-    const lvl = p => BUSY.find(b => p <= b[0]);
-    const busy = n.busiest || [];
-    grid.appendChild(card('Busiest trains right now', busy.length
-      ? `How full, from the ${num(n.withLoad)} trains whose operators publish it · click one to find it`
-      : 'Only some operators publish how full their trains are',
+    const busy = (n.busiest || []).slice(0, 10);
+    grid.appendChild(card('Busiest trains right now', busy.length ? `From the ${num(n.withLoad)} trains whose operators publish how full they are. Choose one to find it.` : 'Only some operators publish how full their trains are',
       busy.length ? host => barChart(host, {
-        rows: busy.map(b => ({ id: b.id, label: `${b.hc} · ${b.toc || ''}`, value: b.load, parts: [b.load], color: lvl(b.load)[2],
-          tip: `<b>${b.load}% full</b> · ${esc(lvl(b.load)[1])}<br><span>${esc(b.hc)} ${esc(b.toc || '')} · ${esc(b.at)}</span>` })),
-        max: 100, fmt: v => `${v}%`, colors: [C.blue],
-        onClick: r => { close(); window.trainTracker && window.trainTracker.focusTrain(r.id); },
-      }) : empty('No train on the map has a loading figure at the moment. Darwin carries them only for the operators that send them, and usually only once a train is close to or has left a station.'),
-      busy.length ? { head: ['Train', 'Operator', 'Full', 'Where'], rows: busy.map(b => [b.hc, b.toc || '', `${b.load}%`, b.at]) } : null, 'wide'));
+        rows: busy.map(b => ({ id: b.id, label: `${b.hc} · ${b.toc || ''}`, value: b.load, parts: [b.load], color: BUSY[band(b.load)].c,
+          tip: `<b>${b.load}% full</b> · ${esc(BUSY[band(b.load)].name)}<br><span>${esc(b.hc)} ${esc(b.toc || '')} · ${esc(b.at)}</span>` })),
+        max: 100, fmt: v => `${v}%`, colors: [C.blue], onClick: r => openOnMap(r.id),
+      }) : empty('No train on the map has a loading figure at the moment.'),
+      busy.length ? { head: ['Train', 'Operator', 'Full', 'Where'], rows: busy.map(b => [b.hc, b.toc || '', `${b.load}%`, b.at]) } : null));
   }
 
-  function renderOperators(el) {
-    const n = data.now;
+  function causesCard(list, title, sub, cls = '') {
+    const total = list.reduce((a, c) => a + c.n, 0);
+    // What isn't known goes last, whatever its size.
+    const tail = c => (c.name === 'Other' || c.name === 'Not yet known' ? 1 : 0);
+    const rows = list.slice().sort((a, b) => tail(a) - tail(b) || b.n - a.n);
+    return card(title, sub, total ? host => barChart(host, {
+      rows: rows.map(c => ({ label: c.name, value: c.n, parts: [c.n], color: tail(c) ? '#6f8798' : null, tip: `<b>${num(c.n)} trains</b> (${Math.round((100 * c.n) / total)}%)<br><span>${esc(c.name)}</span>` })),
+      fmt: v => num(v), colors: [C.orange],
+    }) : empty('No reasons recorded yet. They build up as operators give them through the day.'),
+    total ? { head: ['Reason', 'Trains', 'Share'], rows: rows.map(c => [c.name, num(c.n), `${Math.round((100 * c.n) / total)}%`]) } : null, cls);
+  }
+
+  // ---------- Over time ----------
+
+  function renderTrends(el) {
+    const url = `/api/trends?days=${range}`, d = get(url);
+    el.appendChild(rangeBar(d));
+    if (!d) { el.appendChild(waiting(url)); return; }
+    const per = RANGE_WORDS[range];
+
+    // Each measure over the period; choosing one charts it.
+    const tl = document.createElement('div');
+    tl.className = 'st-tiles pick';
+    tl.innerHTML = Object.entries(METRICS).map(([k, m]) => {
+      const v = d.now[k], whole = d.series.filter(r => !r.partial && Number.isFinite(r[k])).length;
+      return `<button type="button" class="st-tile" data-k="${k}" aria-pressed="${k === metric}">
+        <span class="lab">${esc(m.name)}</span><span class="big">${v == null ? '–' : esc(m.fmt(v))}</span>
+        ${d.before && d.before[k] != null && v != null ? delta(v, d.before[k], m) : ''}
+        <span class="note">${v == null ? (d.series[d.series.length - 1][k] != null ? 'First full day tomorrow' : 'Nothing recorded yet') : d.before && d.before[k] != null ? `was ${esc(m.fmt(d.before[k]))} in the ${range === 365 ? 'year' : `${range} days`} before` : d.series[0].week || whole >= d.range ? `average, ${per}` : `average of ${whole} full day${whole === 1 ? '' : 's'}`}</span></button>`;
+    }).join('');
+    for (const b of tl.querySelectorAll('button')) b.onclick = () => { metric = b.dataset.k; redraw(); };
+    el.appendChild(tl);
+
     const grid = document.createElement('div');
     grid.className = 'st-grid';
     el.appendChild(grid);
-    const ops = n.operators;
-    grid.appendChild(card('On time by operator', `Share of each operator's trains on the map within ${data.onTimeMinutes} minutes right now (3 or more trains)`,
-      ops.length ? host => barChart(host, {
-        rows: ops.map(o => ({ label: o.name, value: o.onTimePct, parts: [o.onTimePct],
-          tip: `<b>${o.onTimePct}%</b> on time<br><span>${esc(o.name)} · ${o.trains} trains · average ${o.avgLate} min late · worst +${o.worst}</span>` })),
-        max: 100, fmt: v => `${v}%`, colors: [C.blue],
-      }) : empty('No operator has three or more trains with delay figures on the map yet.'),
-      ops.length ? { head: ['Operator', 'Trains', 'On time', 'Average delay', 'Worst'], rows: ops.map(o => [o.name, o.trains, `${o.onTimePct}%`, `${o.avgLate} min`, `+${o.worst}`]) } : null, 'wide'));
+    const m = METRICS[metric];
+    const rows = d.series.map(r => ({ ...r, v: r[metric] }));
+    while (rows.length > 1 && !Number.isFinite(rows[0].v)) rows.shift();
+    const whole = rows.filter(r => Number.isFinite(r.v) && !r.partial);
+    grid.appendChild(card(`${m.name}, ${rows[0].week ? 'week by week' : 'day by day'}`, `${m.note}.`,
+      rows.filter(r => Number.isFinite(r.v)).length ? host => dayChart(host, { rows, m, avg: whole.length > 1 ? d.now[metric] : null })
+        : empty('This starts being recorded today.'),
+      { head: [rows[0].week ? 'Week of' : 'Day', m.name], rows: rows.slice().reverse().map(r => [`${r.week ? dayShort(r.d) : dayLong(r.d)}${r.partial ? ' (part)' : ''}`, Number.isFinite(r.v) ? m.fmt(r.v) : '–']) }, 'wide'));
 
-    const R = data.rtppm;
-    if (R && R.operators && R.operators.length) {
-      const list = R.operators.filter(o => o.ppm != null && o.total >= 5).sort((a, b) => b.ppm - a.ppm);
-      grid.appendChild(card('Official punctuality today (PPM)', `Network Rail's Public Performance Measure: trains reaching their destination within 5 minutes (10 for long distance), today so far. Nationally ${R.national.ppm}%.`,
-        host => barChart(host, {
-          rows: list.map(o => ({ label: o.name, value: o.ppm, parts: [o.ppm],
-            tip: `<b>${o.ppm}%</b> PPM today${o.rolling != null ? ` · ${o.rolling}% in the last hour` : ''}<br><span>${esc(o.name)} · ${num(o.onTime)} of ${num(o.total)} on time, ${num(o.cancelVeryLate)} cancelled or very late</span>` })),
-          max: 100, fmt: v => `${v}%`, colors: [C.blue],
-        }),
-        { head: ['Operator', 'PPM today', 'Last hour', 'Trains', 'On time', 'Late', 'Cancelled / very late'],
-          rows: list.map(o => [o.name, `${o.ppm}%`, o.rolling != null ? `${o.rolling}%` : '–', o.total, o.onTime, o.late, o.cancelVeryLate]) }, 'wide'));
+    if (m.good && whole.length >= 3) {
+      const s = whole.slice().sort((a, b) => (b.v - a.v) * m.good), unit = rows[0].week ? 'week' : 'day';
+      const nm = r => (r.week ? `Week of ${dayShort(r.d)}` : dayLong(r.d));
+      const bw = document.createElement('div');
+      bw.className = 'st-bw';
+      bw.innerHTML = `<p><b>Best ${unit}</b> ${esc(nm(s[0]))}, ${esc(m.fmt(s[0].v))}</p><p><b>Worst ${unit}</b> ${esc(nm(s[s.length - 1]))}, ${esc(m.fmt(s[s.length - 1].v))}</p>`;
+      grid.lastChild.appendChild(bw);
     }
 
-    const byLate = ops.slice().sort((a, b) => b.avgLate - a.avgLate).slice(0, 15);
-    grid.appendChild(card('Average delay by operator', 'Minutes late on average, worst first',
-      byLate.length ? host => barChart(host, {
-        rows: byLate.map(o => ({ label: o.name, value: o.avgLate, parts: [o.avgLate],
-          tip: `<b>${o.avgLate} min</b> average<br><span>${esc(o.name)} · ${o.trains} trains</span>` })),
-        fmt: v => `${v} min`, colors: [C.orange],
-      }) : empty('Nothing to show yet.'), null));
+    grid.appendChild(heatCard(d));
+    grid.appendChild(causesCard(d.causes, 'Why trains are late', `Trains with a reason given by their operator, ${per}${d.firstOf.causes && d.causeDays < d.days ? `. Recorded since ${dayShort(d.firstOf.causes)}` : ''}`, 'wide'));
+  }
 
-    const c = n.cancellations;
-    const cops = c.operators.slice(0, 15);
-    grid.appendChild(card('Cancellations today', c.trains ? `${num(c.cancelled)} cancelled and ${num(c.part)} part-cancelled, of ${num(c.trains)} trains in today's timetable` : "From Darwin's timetable for today",
-      cops.length ? host => barChart(host, {
-        rows: cops.map(o => ({ label: o.name, value: o.cancelled + o.part, parts: [o.cancelled, o.part],
-          tip: `<b>${o.cancelled}</b> cancelled, <b>${o.part}</b> part-cancelled<br><span>${esc(o.name)} · of ${o.trains} trains today (${((100 * (o.cancelled + o.part)) / o.trains).toFixed(1)}%)</span>` })),
-        fmt: v => num(v), colors: [S.critical, S.serious], names: ['Cancelled', 'Part-cancelled'],
-      }) : empty('No cancellations recorded yet today.'),
-      cops.length ? { head: ['Operator', 'Timetabled', 'Cancelled', 'Part-cancelled'], rows: cops.map(o => [o.name, o.trains, o.cancelled, o.part]) } : null));
+  // Which hours of the week run latest.
+  function heatCard(d) {
+    const HOURS = Array.from({ length: 19 }, (_, i) => i + 5), DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    const LONG = ['Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays', 'Sundays'];
+    const all = DAYS.flatMap((_, i) => HOURS.map(h => d.week[i][h] && { i, h, on: d.week[i][h][0], late: d.week[i][h][1] })).filter(Boolean);
+    if (all.length < 10) return card('When trains run latest', 'Average delay by day of the week and time of day', empty('Needs a few days of records first.'), null, 'wide');
+    const RAMP = ['#17303f', '#4b3a2f', '#7d4a2a', '#b05a26', '#e76624', '#ffa66e'];
+    const sorted = all.map(c => c.late).sort((a, b) => a - b);
+    const lo = sorted[0], hi = sorted[Math.floor((sorted.length - 1) * 0.98)];
+    const col = v => RAMP[Math.max(0, Math.min(5, Math.floor(((v - lo) / (hi - lo || 1)) * 6)))];
+    const worst = all.slice().sort((a, b) => b.late - a.late)[0], best = all.filter(c => c.h >= 7 && c.h < 20).sort((a, b) => a.late - b.late)[0];
+    const box = document.createElement('div');
+    box.innerHTML = `<p class="xp-say">Latest on <b>${LONG[worst.i]} around ${String(worst.h).padStart(2, '0')}:00</b>, ${worst.late.toFixed(1)} min late on average.${
+      best ? ` Best daytime hour: <b>${LONG[best.i]} around ${String(best.h).padStart(2, '0')}:00</b>, ${best.late.toFixed(1)} min.` : ''}</p>
+      <div class="st-heat"><span></span>${HOURS.map(h => `<em>${h % 3 === 0 ? String(h).padStart(2, '0') : ''}</em>`).join('')}
+      ${DAYS.map((nm, i) => `<b>${nm}</b>${HOURS.map(h => { const c = d.week[i][h]; return `<i ${c ? `style="background:${col(c[1])}" data-i="${i}" data-h="${h}"` : 'class="none"'}></i>`; }).join('')}`).join('')}</div>
+      <div class="st-legend scale"><span>${lo.toFixed(1)} min late</span><span class="ramp">${RAMP.map(c => `<i style="background:${c}"></i>`).join('')}</span><span>${hi.toFixed(1)} or more</span></div>`;
+    for (const c of box.querySelectorAll('[data-i]')) {
+      c.addEventListener('pointermove', e => { const v = d.week[+c.dataset.i][+c.dataset.h]; showTip(`<div class="when">${LONG[+c.dataset.i]}, ${c.dataset.h.padStart(2, '0')}:00</div><b>${v[1].toFixed(1)} min</b> late on average<br><span>${v[0]}% on time</span>`, e.clientX, e.clientY); });
+      c.addEventListener('pointerleave', hideTip);
+    }
+    return card('When trains run latest', `Average delay by day of the week and time of day, ${RANGE_WORDS[range]}`, box,
+      { head: ['Hour', ...DAYS], rows: HOURS.map(h => [`${String(h).padStart(2, '0')}:00`, ...DAYS.map((_, i) => (d.week[i][h] ? d.week[i][h][1].toFixed(1) : '–'))]) }, 'wide');
+  }
+
+  // ---------- Operators ----------
+
+  function openOperator(name) {
+    opView = name; tab = 'operators';
+    render();
+    $('st-content').scrollTop = 0;
+  }
+  const mini = (v, w = 92, h = 24) => {
+    const ok = v.map((x, i) => [i, x]).filter(q => Number.isFinite(q[1]));
+    if (ok.length < 2) return '';
+    const lo = Math.min(...ok.map(q => q[1])), hi = Math.max(...ok.map(q => q[1]));
+    const x = i => 3 + (i / (v.length - 1)) * (w - 6), y = q => h - 4 - ((q - lo) / (hi - lo || 1)) * (h - 8);
+    const l = ok[ok.length - 1];
+    return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true"><path d="${ok.map((q, i) => `${i ? 'L' : 'M'}${x(q[0]).toFixed(1)},${y(q[1]).toFixed(1)}`).join('')}" fill="none" stroke="#6f8798" stroke-width="1.5" stroke-linejoin="round"/><circle cx="${x(l[0])}" cy="${y(l[1])}" r="3" fill="${C.blue}"/></svg>`;
+  };
+
+  function renderOperators(el) {
+    if (opView) { renderOperator(el, opView); return; }
+    const url = `/api/trends?days=${range}`, d = get(url);
+    el.appendChild(rangeBar(d));
+    if (!d) { el.appendChild(waiting(url)); return; }
+    const val = { name: o => o.name, today: o => o.today.on, on: o => o.on, change: o => (o.before && o.on != null && o.before.on != null ? o.on - o.before.on : null), late: o => o.late, cvl: o => o.cvl ?? o.today.cvl, ppm: o => o.ppm ?? o.today.ppm };
+    const ops = d.ops.slice().sort((a, b) => { const x = val[opSort.k](a), y = val[opSort.k](b);
+      if (x == null || y == null) return (x == null) - (y == null);
+      return (typeof x === 'string' ? x.localeCompare(y) : x - y) * opSort.dir; });
+    const official = d.ops.some(o => o.ppm != null);
+    const cols = [['name', 'Operator', 1], ['on', 'On time', -1], ...(d.before ? [['change', 'Change', -1]] : []), ['today', 'Today', -1], ['late', 'Average delay', 1], ['ppm', official ? 'Official' : 'Official today', -1], ['cvl', official ? 'Cancelled or very late' : 'Cancelled or very late today', 1]];
+    const wrap = document.createElement('div');
+    wrap.className = 'st-optable';
+    wrap.innerHTML = `<table><thead><tr>${cols.map(([k, nm]) => `<th class="c-${k}" aria-sort="${opSort.k === k ? (opSort.dir > 0 ? 'ascending' : 'descending') : 'none'}"><button type="button" data-k="${k}">${nm}</button></th>`).join('')}<th class="c-spark">Trend</th></tr></thead>
+      <tbody>${ops.map(o => { const c = val.change(o); return `<tr data-op="${esc(o.name)}"><td class="c-name"><button type="button">${esc(o.name)}</button></td>
+        <td class="c-on"><span class="meter"><i style="width:${o.on ?? 0}%"></i></span><b>${pct(o.on)}</b></td>
+        ${d.before ? `<td class="c-change">${c == null ? '–' : `<span class="dl ${Math.abs(c) < 0.3 ? '' : c > 0 ? 'better' : 'worse'}">${c > 0 ? '▲' : '▼'} ${Math.abs(c).toFixed(1)}</span>`}</td>` : ''}
+        <td class="c-today">${pct(o.today.on)}</td><td class="c-late">${o.late == null ? '–' : `${o.late.toFixed(1)} min`}</td>
+        <td class="c-ppm">${pct(official ? o.ppm : o.today.ppm)}</td><td class="c-cvl">${pct(official ? o.cvl : o.today.cvl)}</td><td class="c-spark">${mini(o.spark)}</td></tr>`; }).join('')}</tbody></table>`;
+    for (const b of wrap.querySelectorAll('th [data-k]')) b.onclick = () => { const k = b.dataset.k; opSort = { k, dir: opSort.k === k ? -opSort.dir : cols.find(c => c[0] === k)[2] }; redraw(); };
+    for (const r of wrap.querySelectorAll('tr[data-op]')) r.onclick = () => openOperator(r.dataset.op);
+    el.appendChild(card('How each operator has run', `On time means within 5 minutes of the timetable, averaged over the ${RANGE_WORDS[range]}${d.firstOf.on && d.days < d.range ? ` (recorded since ${dayShort(d.firstOf.on)})` : ''}. Official is Network Rail's punctuality measure, which counts cancelled trains too. Small operators' figures swing more, as they have few trains. Choose an operator to see its record.`, wrap, null, 'wide'));
+  }
+
+  function renderOperator(el, name) {
+    const back = document.createElement('button');
+    back.type = 'button'; back.className = 'st-back'; back.textContent = '← All operators';
+    back.onclick = () => { opView = null; render(); };
+    el.appendChild(back);
+    const url = `/api/trends/operator?name=${encodeURIComponent(name)}&days=${range}`, d = get(url);
+    const head = document.createElement('div');
+    head.className = 'st-linehead';
+    head.innerHTML = `<h2>${esc(name)}</h2>${name === 'Govia Thameslink Railway' ? '<p>Thameslink, Southern, Great Northern and Gatwick Express</p>' : ''}`;
+    el.appendChild(head);
+    el.appendChild(rangeBar(null));
+    if (!d) { el.appendChild(waiting(url)); return; }
+    const mk = metric === 'trains' || !METRICS[metric] ? 'on' : metric, m = METRICS[mk];
+    const vs = d.now.on != null && d.nation.on != null ? Math.round((d.now.on - d.nation.on) * 10) / 10 : null;
+    const t = document.createElement('div');
+    t.className = 'st-tiles pick';
+    t.innerHTML = ['on', 'late', 'ppm', 'cvl'].map(k => { const v = d.now[k], td = d.todaySoFar[k], q = METRICS[k];
+      return `<button type="button" class="st-tile" data-k="${k}" aria-pressed="${k === mk}"><span class="lab">${esc(q.name)}</span><span class="big">${v != null ? esc(q.fmt(v)) : td != null ? esc(q.fmt(td)) : '–'}</span>
+        ${d.before && d.before[k] != null && v != null ? delta(v, d.before[k], q) : ''}
+        <span class="note">${v != null ? `${RANGE_WORDS[range]}${td != null ? ` · today ${esc(q.fmt(td))}` : ''}` : td != null ? 'today so far' : 'not measured'}</span></button>`; }).join('');
+    for (const b of t.querySelectorAll('button')) b.onclick = () => { metric = b.dataset.k; redraw(); };
+    el.appendChild(t);
+    if (vs != null) el.insertAdjacentHTML('beforeend', `<p class="xp-say">${Math.abs(vs) < 0.5 ? 'About the same as the network as a whole' : `${Math.abs(vs)} points ${vs > 0 ? 'better' : 'worse'} than the network as a whole`} for running on time.</p>`);
+    const grid = document.createElement('div');
+    grid.className = 'st-grid';
+    el.appendChild(grid);
+    const rows = d.series.map(r => ({ ...r, v: r[mk], o: r.nat }));
+    while (rows.length > 1 && !Number.isFinite(rows[0].v)) rows.shift();
+    grid.appendChild(card(`${m.name}, ${rows[0].week ? 'week by week' : 'day by day'}`, `${m.note}.`,
+      rows.some(r => Number.isFinite(r.v)) ? host => dayChart(host, { rows, m, name, avg: mk === 'on' ? null : d.now[mk], other: mk === 'on', otherName: 'All operators' }) : empty('Nothing recorded for this measure yet.'),
+      { head: ['Day', m.name], rows: rows.slice().reverse().map(r => [r.week ? dayShort(r.d) : dayLong(r.d), Number.isFinite(r.v) ? m.fmt(r.v) : '–']) }, 'wide'));
+    const H = METRICS.on, pt = w => d.hours[w].map((v, h) => [h + 0.5, h >= 5 && v ? v[0] : null]);
+    const has = w => pt(w).filter(q => q[1] != null).length > 3;
+    grid.appendChild(card('Through the day', 'Usually on time at each hour, on weekdays and at weekends',
+      has(0) || has(1) ? host => hourChart(host, { m: H, lines: [...(has(0) ? [{ name: 'Weekdays', color: C.blue, points: pt(0) }] : []), ...(has(1) ? [{ name: 'Weekends', color: C.yellow, points: pt(1) }] : [])] }) : empty('Needs a few days of records first.'),
+      { head: ['Hour', 'Weekdays', 'Weekends'], rows: Array.from({ length: 19 }, (_, i) => i + 5).map(h => [`${String(h).padStart(2, '0')}:00`, ...[0, 1].map(w => (d.hours[w][h] ? `${d.hours[w][h][0]}%` : '–'))]) }, 'wide'));
   }
 
   // TfL severity numbers to the four status levels.
   // 10 Good Service, 18 No Issues, 19 Information; 6 Severe Delays, 5 Part
   // Closure, 11 Part Closed, 3 Part Suspended; 1 Closed, 2 Suspended, 4
-  // Planned Closure, 16 Not Running, 20 Service Closed; the rest minor.
-  const level = sev => ([10, 18, 19].includes(sev) ? 'good'
+  // Planned Closure, 16 Not Running; 20 Service Closed is the ordinary
+  // overnight shutdown; the rest minor.
+  const isBad = lv => lv !== 'good' && lv !== 'night';
+  const level = sev => (sev === 20 ? 'night' : [10, 18, 19].includes(sev) ? 'good'
     : [6, 5, 11, 3].includes(sev) ? 'serious'
-      : [1, 2, 4, 16, 20].includes(sev) ? 'critical' : 'warning');
-  const ICON = { good: '✓', warning: '!', serious: '!!', critical: '✕' };
-  const LEVEL_NAME = { good: 'Good service', warning: 'Minor delays', serious: 'Severe delays or part closed', critical: 'Suspended or closed' };
+      : [1, 2, 4, 16].includes(sev) ? 'critical' : 'warning');
+  const ICON = { good: '✓', warning: '!', serious: '!!', critical: '✕', night: '–' };
+  const LEVEL_NAME = { good: 'Good service', warning: 'Minor delays', serious: 'Severe delays or part closed', critical: 'Suspended or closed', night: 'Closed for the night' };
   const TFL_COLOUR = {
     bakerloo: '#B36305', central: '#E32017', circle: '#FFD300', district: '#00782A', 'hammersmith-city': '#F3A9BB',
     jubilee: '#A0A5A9', metropolitan: '#9B0056', northern: '#000000', piccadilly: '#003688', victoria: '#0098D4',
@@ -582,7 +869,7 @@
     head.className = 'st-linehead';
     head.innerHTML = `<i style="background:${colour}"></i><h2>${esc(name)}</h2>
       ${st ? `<span class="stt"><b style="background:${S[lv]}">${ICON[lv]}</b>${esc(st.status)}</span>` : ''}
-      ${st && st.reason && lv !== 'good' ? `<p>${esc(st.reason)}</p>` : ''}`;
+      ${st && st.reason && isBad(lv) ? `<p>${esc(st.reason)}</p>` : ''}`;
     holder.appendChild(head);
 
     const mid = londonMidnight(), now = Date.now();
@@ -685,12 +972,17 @@
         { head: ['Year', 'Boardings'], rows: b.years.map((y, i) => [`${y}/${String(y + 1).slice(2)}`, b.values[i] == null ? '–' : b.values[i].toLocaleString('en-GB')]) }));
     }
 
-    const days = d.days.slice(-14);
+    const days = d.days.slice(-30);
     if (days.length) {
-      const lab = i => { const dt = new Date(`${days[i].day}T12:00:00Z`); return days.length <= 7 || i % 2 === 0 ? dt.toLocaleDateString('en-GB', { weekday: 'short' }).slice(0, 2) + dt.getUTCDate() : null; };
-      grid.appendChild(card('Disruption by day', 'Minutes below good service each day',
-        host => columnChart(host, { values: days.map(x => x.badMin ?? 0), minTop: 60, fmt: v => `${Math.round(v)}`, color: C.orange, ticks: lab, label: i => `min below good service on ${days[i].day}` }),
-        { head: ['Day', 'Minutes'], rows: days.map(x => [x.day, x.badMin ?? 0]) }));
+      const lab = i => { const dt = new Date(`${days[i].day}T12:00:00Z`); return days.length <= 7 || i % (days.length <= 15 ? 2 : 4) === 0 ? dt.toLocaleDateString('en-GB', { weekday: 'short' }).slice(0, 2) + dt.getUTCDate() : null; };
+      grid.appendChild(card('Disruption by day', `Minutes below good service each day, not counting overnight closing${days.some(x => x.est) ? '. Days before 22 December are worked out from older records' : ''}`,
+        host => columnChart(host, { values: days.map(x => x.badMin), minTop: 60, fmt: v => `${Math.round(v)}`, color: C.orange, ticks: lab, label: i => `min below good service on ${days[i].day}` }),
+        { head: ['Day', 'Minutes'], rows: days.map(x => [x.day, x.badMin ?? 'Not recorded']) }));
+      if (days.filter(x => x.busy != null).length > 1) {
+        grid.appendChild(card('How full by day', 'Average share of seats taken across its trains',
+          host => columnChart(host, { values: days.map(x => x.busy), minTop: 50, fmt: v => `${Math.round(v)}%`, color: C.aqua, ticks: lab, label: i => `of seats on ${days[i].day}` }),
+          { head: ['Day', 'Seats taken'], rows: days.map(x => [x.day, x.busy != null ? `${x.busy}%` : '–']) }));
+      }
       grid.appendChild(card('Trains by day', 'Average number running',
         host => columnChart(host, { values: days.map(x => x.trains), fmt: v => `${Math.round(v)}`, color: colour === '#000000' ? '#9c9c9c' : colour, ticks: lab, label: i => `trains on average on ${days[i].day} (peak ${days[i].peak ?? '–'})` }),
         { head: ['Day', 'Average', 'Most at once'], rows: days.map(x => [x.day, x.trains ?? '–', x.peak ?? '–']) }));
@@ -703,23 +995,62 @@
     if (days.length < 2) grid.appendChild(empty('The by-day charts fill in as days go by: today is the first day being recorded for each line.'));
   }
 
+  // How reliable each line has been: a square a day, brighter for more
+  // disruption, and the share of service time with good service.
+  function reliability(host) {
+    const url = `/api/trends?days=${range}`, d = get(url);
+    host.appendChild(rangeBar(null));
+    if (!d) { host.appendChild(waiting(url)); return; }
+    const name = id => { const l = (data.tfl.lines || []).find(x => x.id === id); return l ? l.name : id; };
+    const rows = d.lines.filter(l => l.good != null || l.today.good != null).sort((a, b) => (b.good ?? b.today.good) - (a.good ?? a.today.good));
+    if (!rows.length) { host.appendChild(card('Reliability', '', empty('Recording starts today.'), null)); return; }
+    const RAMP = ['#17303f', '#5a412d', '#94502a', '#d06125', '#ff9a5c'], cut = [0.5, 10, 30, 60];   // % of the day disrupted
+    const col = g => { const b = 100 - g; let i = 0; while (i < 4 && b > cut[i]) i++; return RAMP[i]; };
+    const box = document.createElement('div');
+    box.className = 'st-rel';
+    box.innerHTML = rows.map(l => `<div class="r" role="button" tabindex="0" data-line="${esc(l.id)}"><span class="nm"><i style="background:${TFL_COLOUR[l.id] || '#888'}"></i>${esc(name(l.id))}</span>
+      <span class="cells">${l.days.map((x, i) => `<i ${x.good == null ? 'class="none"' : `style="background:${col(x.good)}"`} data-i="${i}"></i>`).join('')}</span>
+      <span class="v"><b>${pct(l.good ?? l.today.good)}</b>${l.before && l.before.good != null && l.good != null ? delta(l.good, l.before.good, METRICS.on) : `<small>${l.bad != null ? `${num(l.bad)} min a day` : 'today'}</small>`}</span></div>`).join('')
+      + `<div class="r axis"><span></span><span class="cells-ax"><em>${esc(dayShort(d.series[0].d))}</em><em>Today</em></span><span></span></div>
+      <div class="st-legend scale"><span>No disruption</span><span class="ramp">${RAMP.map(c => `<i style="background:${c}"></i>`).join('')}</span><span>Most of the day</span><span><i class="nr"></i>Not recorded</span></div>`;
+    for (const r of box.querySelectorAll('[data-line]')) {
+      const l = rows.find(x => x.id === r.dataset.line);
+      const open = () => { lineView = `tfl-${l.id}`; render(); $('st-content').scrollTop = 0; };
+      r.onclick = open;
+      r.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } };
+      for (const c of r.querySelectorAll('[data-i]')) {
+        c.addEventListener('pointermove', e => { const x = l.days[+c.dataset.i];
+          const split = [['minor delays', x.minor], ['severe delays or part closed', x.severe], ['suspended or closed', x.closed]].filter(q => q[1] >= 1);
+          showTip(`<div class="when">${d.series[+c.dataset.i].week ? `Week of ${esc(dayShort(x.d))}` : esc(dayLong(x.d))}</div>${x.good == null ? '<span>Not recorded</span>' : `<b>${x.good}%</b> good service<br><span>${x.est ? `about ${num(x.bad)} min disrupted` : split.length ? split.map(q => `${num(q[1])} min ${q[0]}`).join(', ') : 'No disruption'}</span>`}`, e.clientX, e.clientY); });
+        c.addEventListener('pointerleave', hideTip);
+      }
+    }
+    const est = rows.some(l => l.days.some(x => x.est));
+    host.appendChild(card('How reliable each line has been', `Share of its running hours with good service over the ${RANGE_WORDS[range]}, most reliable first. Overnight closing isn't counted.${est ? ' Days before 22 December are worked out from older records, and some weekends are missing.' : ''}`, box,
+      { head: ['Line', 'Good service', 'Disrupted minutes a day', 'Today'], rows: rows.map(l => [name(l.id), pct(l.good), l.bad ?? '–', pct(l.today.good)]) }));
+  }
+
   function renderLondon(el) {
     if (lineView) { renderLine(el, lineView); return; }
-    const ORDER = { critical: 0, serious: 1, warning: 2, good: 3 };
+    const ORDER = { critical: 0, serious: 1, warning: 2, good: 3, night: 4 };
     const lines = (data.tfl.lines || []).slice()
       .sort((a, b) => ORDER[level(a.severity)] - ORDER[level(b.severity)] || a.name.localeCompare(b.name));
     if (!lines.length) { el.appendChild(empty('Waiting for TfL’s line status.')); return; }
-    const badLines = lines.filter(l => level(l.severity) !== 'good');
+    const badLines = lines.filter(l => isBad(level(l.severity)));
     const bad = badLines.length;
     el.appendChild(tiles([
-      { label: 'Lines with good service', value: `${lines.length - bad}`, unit: ` of ${lines.length}` },
+      { label: 'Lines with good service', value: `${lines.length - bad}`, unit: ` of ${lines.length}`, note: `checked at ${hhmm(data.tfl.at)}` },
       { label: 'Lines with problems', value: `${bad}`, note: bad ? badLines.map(l => l.name).join(', ') : 'None right now' },
-      { label: 'Status checked', value: hhmm(data.tfl.at), note: 'Every five minutes' },
     ]));
 
     const grid = document.createElement('div');
     grid.className = 'st-grid';
     el.appendChild(grid);
+
+    const first = document.createElement('div');
+    grid.appendChild(first);
+    first.className = 'wide';
+    reliability(first);
 
     // The explorer: one tile per line with its service, trains running now
     // and how busy they are. Each opens the line's own page.
@@ -739,7 +1070,7 @@
             L.people && L.peopleN === L.withLoad ? `~${num(L.people)} aboard` : `${L.avgPct}% of seats`}, ${L.withLoad} counted</span>` : '<b class="lv none">–</b><span>no passenger figures</span>'}</div>
         </div>
         ${busyBar(L ? L.bands : [0, 0, 0, 0])}
-        ${l.reason && lv !== 'good' ? `<p class="why">${esc(l.reason)}</p>` : ''}
+        ${l.reason && isBad(lv) ? `<p class="why">${esc(l.reason)}</p>` : ''}
       </div>`;
     }).join('');
     for (const b of board.querySelectorAll('[data-line]')) {
@@ -747,7 +1078,7 @@
       b.onclick = open;
       b.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } };
     }
-    grid.appendChild(card('Line explorer', 'Service from TfL, trains and how busy they are right now. Open a line to dig in.', board, {
+    grid.appendChild(card('Right now', 'Service from TfL, trains running and how busy they are. Open a line to dig in.', board, {
       head: ['Line', 'Status', 'Trains now', 'Average busy', 'People aboard (counted)'],
       rows: lines.map(l => { const L = live[l.id]; return [l.name, l.status, L ? L.trains : '–', L && L.avgPct != null ? BUSY[band(L.avgPct)].name : '–', L && L.people ? L.people : '–']; }),
     }, 'wide'));
@@ -757,44 +1088,36 @@
     // each spent at less than good service.
     const dayRec = data.tfl.day || {};
     const mid = londonMidnight(), now = Date.now();
-    const first = Math.min(now, ...Object.values(dayRec).filter(Array.isArray).map(a => (a[0] ? a[0][0] : now)));
+    const from0 = Math.min(now, ...Object.values(dayRec).filter(Array.isArray).map(a => (a[0] ? a[0][0] : now)));
     const strips = document.createElement('div');
     strips.className = 'st-strips';
     const tableRows = [];
-    const disrupted = [];
     for (const l of lines) {
       const segs = (dayRec[l.id] || []).filter(Array.isArray);
       if (!segs.length) continue;
       let html = '', badMin = 0;
       segs.forEach((s, i) => {
-        const a = Math.max(s[0], first), b = i + 1 < segs.length ? segs[i + 1][0] : now;
+        const a = Math.max(s[0], from0), b = i + 1 < segs.length ? segs[i + 1][0] : now;
         const lv = level(s[1]);
-        const left = ((a - first) / (now - first || 1)) * 100, w = ((b - a) / (now - first || 1)) * 100;
-        if (lv !== 'good') badMin += (b - a) / 60000;
+        const left = ((a - from0) / (now - from0 || 1)) * 100, w = ((b - a) / (now - from0 || 1)) * 100;
+        if (isBad(lv)) badMin += (b - a) / 60000;
         html += `<span class="seg ${lv}" style="left:${left}%;width:${Math.max(w, 0.4)}%;background:${S[lv]}"
           data-tip="${esc(`${s[2]} · ${hhmm(a)}–${hhmm(b)}`)}"></span>`;
         tableRows.push([l.name, s[2], hhmm(a), hhmm(b)]);
       });
-      disrupted.push({ name: l.name, id: l.id, min: Math.round(badMin) });
       strips.insertAdjacentHTML('beforeend', `<div class="st-strip"><span class="nm"><i style="background:${TFL_COLOUR[l.id] || '#888'}"></i>${esc(l.name)}</span>
         <span class="track">${html}</span><span class="mins">${badMin >= 1 ? `${Math.round(badMin)} min` : ''}</span></div>`);
     }
     strips.insertAdjacentHTML('beforeend', `<div class="st-strip axis"><span></span><span class="track">
-      <em style="left:0">${hhmm(first)}</em><em style="right:0">${hhmm(now)}</em></span><span></span></div>
+      <em style="left:0">${hhmm(from0)}</em><em style="right:0">${hhmm(now)}</em></span><span></span></div>
       <div class="st-legend">${Object.keys(S).map(k => `<span><b class="ic" style="background:${S[k]}">${ICON[k]}</b>${LEVEL_NAME[k]}</span>`).join('')}</div>`);
     for (const seg of strips.querySelectorAll('.seg')) {
       seg.addEventListener('pointermove', e => showTip(`<b>${esc(seg.dataset.tip)}</b>`, e.clientX, e.clientY));
       seg.addEventListener('pointerleave', hideTip);
     }
-    grid.appendChild(card('Today, line by line', first > mid + 3600e3 ? `Recorded since ${hhmm(first)}; minutes are time spent below good service` : 'Minutes are time spent below good service',
+    grid.appendChild(card('Today, line by line', from0 > mid + 3600e3 ? `Recorded since ${hhmm(from0)}; minutes are time spent below good service` : 'Minutes are time spent below good service',
       strips, { head: ['Line', 'Status', 'From', 'To'], rows: tableRows }, 'wide'));
 
-    const ranked = disrupted.filter(d => d.min > 0).sort((a, b) => b.min - a.min);
-    grid.appendChild(card('Disruption today', 'Minutes below good service, most first',
-      ranked.length ? host => barChart(host, {
-        rows: ranked.map(d => ({ label: d.name, value: d.min, parts: [d.min], tip: `<b>${d.min} min</b> below good service<br><span>${esc(d.name)}</span>` })),
-        fmt: v => `${v} min`, colors: [C.orange],
-      }) : empty('Every line has had good service since recording began today.'), null));
   }
 
   function renderRoutes(el) {
@@ -1078,9 +1401,17 @@
     load2();
   }
 
-  const TABS = { overview: ['Network', renderOverview], operators: ['Operators', renderOperators], london: ['London lines', renderLondon], journeys: ['Daily journeys', renderJourneys] };
+  const TABS = { today: ['Today', renderToday], trends: ['Over time', renderTrends], operators: ['Operators', renderOperators], london: ['London', renderLondon], journeys: ['Daily journeys', renderJourneys] };
   // "My routes" is its own view, opened from the header.
   let routesOnly = false;
+
+  // What is on screen, so an answer that arrives late isn't drawn over it.
+  const view = () => `${routesOnly}|${tab}|${range}|${opView}|${lineView}`;
+  function redraw() {
+    const sc = $('st-content').scrollTop;
+    render();
+    $('st-content').scrollTop = sc;
+  }
 
   function render() {
     const body = $('st-content');
@@ -1088,7 +1419,7 @@
     hideTip();
     for (const b of overlay.querySelectorAll('.st-tabs button')) b.setAttribute('aria-selected', String(b.dataset.tab === tab));
     overlay.querySelector('.st-tabs').hidden = routesOnly;
-    $('st-title').textContent = routesOnly ? 'Punctuality records' : 'Network stats';
+    $('st-title').textContent = routesOnly ? 'Punctuality records' : 'Stats';
     if (!data) { body.appendChild(empty('Loading…')); return; }
     $('st-updated').textContent = `Updated ${hhmm(data.now.at)}`;
     if (routesOnly) renderRoutes(body);
@@ -1104,10 +1435,16 @@
       return;
     }
     // Keep the scroll position across the refresh.
-    const sc = $('st-content').scrollTop;
-    render();
-    $('st-content').scrollTop = sc;
+    // The tabs drawn from the daily record look after themselves.
+    if (!routesOnly && drawn && (tab === 'trends' || tab === 'operators')) {
+      $('st-updated').textContent = `Updated ${hhmm(data.now.at)}`;
+      get(tab === 'operators' && opView ? `/api/trends/operator?name=${encodeURIComponent(opView)}&days=${range}` : `/api/trends?days=${range}`);
+      return;
+    }
+    redraw();
+    drawn = true;
   }
+  let drawn = false;
 
   // Stats follow the map's mode: London's tab in Tube mode, the national
   // overview otherwise (until someone picks a tab themselves).
@@ -1117,10 +1454,11 @@
     const m = window.trainTracker && window.trainTracker.mode && window.trainTracker.mode();
     if (m && m !== statsMode) {
       if (m === 'tube' && TABS.london) tab = 'london';
-      else if (tab === 'london') tab = 'overview';
+      else if (tab === 'london') tab = 'today';
       statsMode = m;
     }
     overlay.hidden = false;
+    drawn = false;
     document.body.classList.add('stats-open');
     render();
     load();
@@ -1141,7 +1479,8 @@
     const b = e.target.closest('button');
     if (!b) return;
     tab = b.dataset.tab;
-    lineView = null;
+    lineView = null; opView = null;
+    $('st-content').scrollTop = 0;
     try { localStorage.setItem('traintracker.statsTab', tab); } catch { /* fine */ }
     render();
   });

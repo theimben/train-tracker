@@ -238,7 +238,7 @@ class Stats {
         lines: rows.map(l => {
           // Several statuses at once (part of a line closed, the rest
           // delayed): show the worst. 10, 18 and 19 are all fine.
-          const rank = v => ([10, 18, 19].includes(v) ? 100 : v);
+          const rank = v => ([10, 18, 19].includes(v) ? 100 : v === 20 ? 99 : v);
           const st = (l.lineStatuses || []).slice()
             .sort((a, b) => rank(a.statusSeverity) - rank(b.statusSeverity));
           const worst = st[0] || { statusSeverity: 10, statusSeverityDescription: 'Good Service' };
@@ -260,9 +260,10 @@ class Stats {
     }
   }
 
-  // Minutes each line spent below good service in a day's record.
+  // Minutes each line spent below good service in a day's record. 20 is the
+  // ordinary overnight shutdown, which isn't disruption.
   badMinutes(rec, end = Date.now()) {
-    const good = v => [10, 18, 19].includes(v);
+    const good = v => [10, 18, 19, 20].includes(v);
     const out = {};
     for (const [line, segs] of Object.entries(rec)) {
       if (!Array.isArray(segs)) continue;
@@ -284,7 +285,11 @@ class Stats {
     const history = this.history.filter(h => h.t >= mid && h.lines)
       .map(h => [h.t, h.lines[key] || 0, h.linePerf && h.linePerf[key] ? h.linePerf[key] : null]);
     const today = londonDate();
-    const days = Object.entries(this.days).sort().map(([day, d]) => {
+    const days = this.trends ? this.trends.lineDays(key).map(t => {
+      const x = (this.days[t.day] || { lines: {} }).lines[key];
+      return { day: t.day, trains: t.trains, peak: t.peak, busy: t.busy, good: t.good, badMin: t.bad, est: t.est || undefined,
+        onTime: x && x.otN ? Math.round((x.ot / x.otN) * 10) / 10 : null, late: x && x.otN ? Math.round((x.late / x.otN) * 10) / 10 : null };
+    }) : Object.entries(this.days).sort().map(([day, d]) => {
       const x = d.lines[key];
       const bad = day === today ? this.badMinutes(this.tflDay)[key] : (this.tflDays[day] || {})[key];
       return {

@@ -43,6 +43,7 @@ const trust = require('./src/trust');
 const darwin = require('./src/darwin');
 const { loadLocations, loadTocNames, loadDarwinTocNames } = require('./src/locations');
 const { Stats } = require('./src/stats');
+const { Trends } = require('./src/trends');
 const { TypicalLoading } = require('./src/loading');
 const { Reasons } = require('./src/reasons');
 const { Extras } = require('./src/extras');
@@ -396,8 +397,18 @@ async function handleAuth(req, res, p) {
   }
   return sendJson(res, 404, { error: 'No such thing' });
 }
-setTimeout(() => stats.sample(statsTrains(), stores.darwin), 60 * 1000);
-setInterval(() => stats.sample(statsTrains(), stores.darwin), Stats.SAMPLE_MS);
+// The long record behind the stats page, fed by the same samples.
+const trends = new Trends({ file: path.join(__dirname, 'data', 'state', 'trends.json'), stats, reasons: reasons.data, log });
+stats.trends = trends;
+function sampleStats() {
+  stats.sample(statsTrains(), stores.darwin);
+  try {
+    trends.sample({ point: stats.history[stats.history.length - 1], rtppm: rtppm.latest, tfl: stats.tfl.lines,
+      londonLive: londonLive(), darwinTrains: stores.darwin && stores.darwin.trains });
+  } catch (e) { log.error(`trends: ${e.message}`); }
+}
+setTimeout(sampleStats, 60 * 1000);
+setInterval(sampleStats, Stats.SAMPLE_MS);
 // Train journeys by line, counted once each per day.
 const journeys = new DailyJourneys({ file: path.join(__dirname, 'data', 'state', 'journeys.json'), stats, log,
   getLineDefs: () => [...getLines().all(), ...(stores.tube ? stores.tube.lineDefs() : [])] });
@@ -895,6 +906,12 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify({ ...stats.api(statsTrains(), stores.darwin), passengers: stats.passengers(dayShareSoFar()),
       rtppm: rtppm.latest, incidents: incidents.current(), londonLive: londonLive() }));
+  }
+  if (p === '/api/trends') return sendJson(res, 200, trends.view(Number(url.searchParams.get('days'))));
+  if (p === '/api/trends/today') return sendJson(res, 200, trends.today());
+  if (p === '/api/trends/operator') {
+    const out = trends.operator(String(url.searchParams.get('name') || ''), Number(url.searchParams.get('days')));
+    return sendJson(res, out ? 200 : 404, out || { error: 'No record for that operator' });
   }
   if (p === '/api/stats/journeys') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
