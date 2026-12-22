@@ -27,6 +27,9 @@ function londonMinute(ms) {
   return p.hour * 60 + p.minute;
 }
 
+const fs = require('fs');
+const path = require('path');
+
 class TrainStore {
   constructor({ locations, tocNames = {}, track = null, tag = 'T', src = 'trust' }) {
     // Ids carry the feed they came from, so two feeds can share one map
@@ -95,6 +98,30 @@ class TrainStore {
       this.trains.set(trainId, t);
     }
     return t;
+  }
+
+  // Kept on disk across restarts, so the map doesn't empty and refill over
+  // the next hour as each train happens to report.
+  save(file) {
+    const out = [...this.trains.values()].map(t => ({ ...t, _ser: undefined }));
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(`${file}.tmp`, JSON.stringify({ savedAt: Date.now(), trains: out }));
+    fs.renameSync(`${file}.tmp`, file);
+    return out.length;
+  }
+  // Anything saved long ago says nothing about now.
+  load(file, maxAgeMs = 30 * 60e3) {
+    let doc;
+    try { doc = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return 0; }
+    if (!doc.savedAt || Date.now() - doc.savedAt > maxAgeMs) return 0;
+    for (const t of doc.trains || []) {
+      if (!t || !t.id) continue;
+      t.trail = t.trail || [];
+      this.trains.set(t.id, t);
+      this.touch(t);
+    }
+    this.expire();
+    return this.trains.size;
   }
 
   onActivation(b, hint) {

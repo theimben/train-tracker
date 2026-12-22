@@ -257,6 +257,21 @@ if (!DEMO && (process.env.TUBE || '').toLowerCase() !== 'off') {
 
 const storeList = () => Object.values(stores);
 
+// Train Movements trains, saved the same way (see TrainStore.save). Before
+// Darwin's below, whose handler ends the process.
+const TRUST_STATE = path.join(__dirname, 'data', 'state', 'trust.json');
+if (stores.trust && !DEMO && !process.argv.some(a => a.startsWith('--replay'))) {
+  const n = stores.trust.load(TRUST_STATE);
+  if (n) log.info(`Restored ${n.toLocaleString()} Train Movements trains saved before the last restart`);
+  const saveTrust = () => {
+    try { stores.trust.save(TRUST_STATE); } catch (e) { log.error('Could not save Train Movements state:', e.message); }
+  };
+  setInterval(saveTrust, 2 * 60 * 1000);
+  for (const sig of ['SIGTERM', 'SIGINT']) {
+    process.on(sig, () => { saveTrust(); if (!stores.darwin) process.exit(0); });
+  }
+}
+
 // Darwin's timetables arrive once, so they are kept on disk across restarts.
 // data/ is the one folder the service is allowed to write to.
 const DARWIN_STATE = path.join(__dirname, 'data', 'state', 'darwin.json');
@@ -403,9 +418,9 @@ stats.trends = trends;
 function sampleStats() {
   // Just after a restart only some of the trains are back on the map, and
   // the ones that are run later than average: a reading then would put a
-  // false dip in the record. Wait until most are back, for up to half an hour.
+  // false dip in the record. Wait until most are back, for up to 90 minutes.
   const last = stats.history[stats.history.length - 1];
-  if (process.uptime() < 1800 && last && Date.now() - last.t < 3600e3 && statsTrains().length < last.onMap * 0.85) {
+  if (process.uptime() < 5400 && last && Date.now() - last.t < 2 * 3600e3 && statsTrains().length < last.onMap * 0.85) {
     log.info(`Stats: waiting for trains to load (${statsTrains().length} of about ${last.onMap})`);
     return;
   }
