@@ -401,6 +401,14 @@ async function handleAuth(req, res, p) {
 const trends = new Trends({ file: path.join(__dirname, 'data', 'state', 'trends.json'), stats, reasons: reasons.data, log });
 stats.trends = trends;
 function sampleStats() {
+  // Just after a restart only some of the trains are back on the map, and
+  // the ones that are run later than average: a reading then would put a
+  // false dip in the record. Wait until most are back, for up to half an hour.
+  const last = stats.history[stats.history.length - 1];
+  if (process.uptime() < 1800 && last && Date.now() - last.t < 3600e3 && statsTrains().length < last.onMap * 0.85) {
+    log.info(`Stats: waiting for trains to load (${statsTrains().length} of about ${last.onMap})`);
+    return;
+  }
   stats.sample(statsTrains(), stores.darwin);
   try {
     trends.sample({ point: stats.history[stats.history.length - 1], rtppm: rtppm.latest, tfl: stats.tfl.lines,

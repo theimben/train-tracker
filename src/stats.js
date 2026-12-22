@@ -63,6 +63,8 @@ class Stats {
       this.days = doc.days || {};
       this.tflDays = doc.tflDays || {};
     } catch { /* first run */ }
+    // Readings taken just after a restart, with half the trains missing.
+    this.history = this.history.filter((p, i, a) => !(i && p.t - a[i - 1].t < 3600e3 && p.onMap < a[i - 1].onMap * 0.7));
     for (const r of this.routes) {
       this.resolve(r);
       // Recorded before a fix: an early departure read as a day late.
