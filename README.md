@@ -150,3 +150,10 @@ are the code those launchers run - don't open them directly.
 | `start-live.cmd` | Double-click to run with live data, once set up |
 | `setup-credentials.cmd` | Double-click to enter your marketplace credentials |
 | `build-locations.cmd` | Double-click to build the location lookup from BPLAN |
+
+## Stats and what is kept
+
+Every five minutes the server takes a reading of the network. `data/state/stats.json` holds the last week of
+readings; `data/state/trends.json` holds one entry per day for three years (national figures by hour, every
+operator, every London line, reasons for delay), which is what the stats page compares today against. Trains on the
+map are saved too, so a restart doesn't empty it. `data/state/` is not in git: back it up if the record matters.
