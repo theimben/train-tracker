@@ -84,6 +84,10 @@ const causeOf = text => {
   return 'Other';
 };
 
+// Until this day some trains were counted twice (once from each feed), so
+// how many were running before it can't be compared.
+const COUNTS_FROM = '2026-12-19';
+
 const zero = n => new Array(n).fill(0);
 // Positions in the stored arrays.
 const H = { n: 0, timed: 1, on: 2, late: 3, late15: 4, trains: 5, ppm: 6, tot: 7, cvl: 8 };
@@ -294,7 +298,6 @@ class Trends {
         const x = this.rec(day).lines[k] || (this.rec(day).lines[k] = zero(9));
         if (v.trains) { x[L.n] = v.n; x[L.trains] = v.trains; x[L.peak] = v.peak; }
       }
-      if (day < today && !Object.keys(this.days[day].h).length) this.days[day].trains = Math.round(old.trainsSum / old.n);
     }
     // Today so far, from the changes of status already noted.
     const rec = s.tflDay || {};
@@ -317,13 +320,14 @@ class Trends {
 
   // National figures over some days: added up, then averaged.
   national(days, hours = null) {
-    const t = { n: 0, timed: 0, on: 0, late: 0, late15: 0, trains: 0, peakN: 0, ppm: 0, ppmN: 0, tot: 0, cvl: 0 };
+    const t = { n: 0, timed: 0, on: 0, late: 0, late15: 0, trains: 0, trainsN: 0, ppm: 0, ppmN: 0, tot: 0, cvl: 0 };
     for (const k of days) {
       const d = this.days[k];
       if (!d) continue;
       for (const [hh, x] of Object.entries(d.h)) {
         if (+hh < FIRST_HOUR || (hours && !hours.has(+hh))) continue;
-        t.n += x[H.n]; t.timed += x[H.timed]; t.on += x[H.on]; t.late += x[H.late]; t.late15 += x[H.late15]; t.trains += x[H.trains];
+        t.n += x[H.n]; t.timed += x[H.timed]; t.on += x[H.on]; t.late += x[H.late]; t.late15 += x[H.late15];
+        if (k >= COUNTS_FROM) { t.trains += x[H.trains]; t.trainsN += x[H.n]; }
       }
       if (d.rail) { t.ppm += d.rail[0]; t.ppmN++; t.tot += d.rail[1]; t.cvl += d.rail[1] ? d.rail[3] : 0; }
     }
@@ -331,7 +335,7 @@ class Trends {
       on: t.timed ? r1((100 * t.on) / t.timed) : null,
       late: t.timed ? Math.round((100 * t.late) / t.timed) / 100 : null,
       late15: t.timed ? r1((100 * t.late15) / t.timed) : null,
-      trains: t.n ? Math.round(t.trains / t.n) : null,
+      trains: t.trainsN ? Math.round(t.trains / t.trainsN) : null,
       ppm: t.ppmN ? r1(t.ppm / t.ppmN) : null,
       cvl: t.tot ? r1((100 * t.cvl) / t.tot) : null,
       n: t.n,
@@ -413,7 +417,7 @@ class Trends {
     const { day, hour } = when(now);
     const { days, kind } = this.usual(day, k => Object.keys(this.days[k].h).length);
     const spread = f => {
-      const v = days.map(k => this.days[k].h).map(f).filter(x => x != null && Number.isFinite(x)).sort((a, b) => a - b);
+      const v = days.map(k => f(this.days[k].h, k)).filter(x => x != null && Number.isFinite(x)).sort((a, b) => a - b);
       if (!v.length) return null;
       const q = p => v[Math.min(v.length - 1, Math.max(0, Math.round((v.length - 1) * p)))];
       return [r1(v.reduce((a, b) => a + b, 0) / v.length), r1(q(v.length >= 8 ? 0.1 : 0)), r1(q(v.length >= 8 ? 0.9 : 1))];
@@ -424,7 +428,7 @@ class Trends {
         on: spread(x => x[h] && x[h][H.timed] ? (100 * x[h][H.on]) / x[h][H.timed] : null),
         late: spread(x => x[h] && x[h][H.timed] ? x[h][H.late] / x[h][H.timed] : null),
         ppm: spread(x => x[h] && x[h][H.ppm] ? x[h][H.ppm] : null),
-        trains: spread(x => x[h] && x[h][H.n] ? x[h][H.trains] / x[h][H.n] : null) });
+        trains: spread((x, k) => k >= COUNTS_FROM && x[h] && x[h][H.n] ? x[h][H.trains] / x[h][H.n] : null) });
     }
     const points = (this.stats.history || []).filter(p => { const w = when(p.t); return w.day === day && w.hour >= FIRST_HOUR; })
       .map(p => [p.t, p.onTime, p.avgLate, p.ppm, p.onMap]);
@@ -469,8 +473,7 @@ class Trends {
     const comparable = prev.filter(d => this.full(d)).length >= Math.min(5, n * 0.5);
     const bk = this.buckets([...days, today]);
     const partial = b => b.days.includes(today) || (b.days.length === 1 && !this.full(b.days[0]));
-    const series = bk.map(b => { const x = this.national(b.days); return { d: b.d, week: b.week || undefined, partial: partial(b) || undefined, ...x,
-      trains: x.trains ?? (b.days.length === 1 && this.days[b.d] ? this.days[b.d].trains ?? null : null) }; });
+    const series = bk.map(b => { const x = this.national(b.days); return { d: b.d, week: b.week || undefined, partial: partial(b) || undefined, ...x }; });
     const names = [...new Set([...days, today].flatMap(d => Object.keys((this.days[d] || { ops: {} }).ops)))];
     const lines = [...new Set([...days, today].flatMap(d => Object.keys((this.days[d] || { lines: {} }).lines)))].filter(k => k !== 'overground');
     // Weekday by hour.

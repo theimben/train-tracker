@@ -440,7 +440,7 @@
     return d;
   }
   // The period, above everything it applies to.
-  function rangeBar(d) {
+  function rangeBar(d, since = d && d.first) {
     const bar = document.createElement('div');
     bar.className = 'st-rangebar';
     bar.appendChild(pills(RANGES, range, k => {
@@ -448,8 +448,9 @@
       try { localStorage.setItem('traintracker.statsRange', k); } catch { /* fine */ }
       redraw();
     }, 'Period'));
-    if (d && d.days < d.range) {
-      bar.insertAdjacentHTML('beforeend', `<span>${d.days} day${d.days === 1 ? '' : 's'} recorded so far, since ${esc(dayShort(d.first))}</span>`);
+    const n = d && since ? Math.round((dayDate(d.today) - dayDate(since)) / 86400e3) : 0;
+    if (n && n < d.range) {
+      bar.insertAdjacentHTML('beforeend', `<span>${n} full day${n === 1 ? '' : 's'} recorded so far, since ${esc(dayShort(since))}</span>`);
     }
     return bar;
   }
@@ -684,7 +685,7 @@
 
   function renderTrends(el) {
     const url = `/api/trends?days=${range}`, d = get(url);
-    el.appendChild(rangeBar(d));
+    el.appendChild(rangeBar(d, d && d.firstOf.on));
     if (!d) { el.appendChild(waiting(url)); return; }
     const per = RANGE_WORDS[range];
 
@@ -770,7 +771,7 @@
   function renderOperators(el) {
     if (opView) { renderOperator(el, opView); return; }
     const url = `/api/trends?days=${range}`, d = get(url);
-    el.appendChild(rangeBar(d));
+    el.appendChild(rangeBar(d, d && d.firstOf.on));
     if (!d) { el.appendChild(waiting(url)); return; }
     const val = { name: o => o.name, today: o => o.today.on, on: o => o.on, change: o => (o.before && o.on != null && o.before.on != null ? o.on - o.before.on : null), late: o => o.late, cvl: o => o.cvl ?? o.today.cvl, ppm: o => o.ppm ?? o.today.ppm };
     const ops = d.ops.slice().sort((a, b) => { const x = val[opSort.k](a), y = val[opSort.k](b);
@@ -788,7 +789,7 @@
         <td class="c-ppm">${pct(official ? o.ppm : o.today.ppm)}</td><td class="c-cvl">${pct(official ? o.cvl : o.today.cvl)}</td><td class="c-spark">${mini(o.spark)}</td></tr>`; }).join('')}</tbody></table>`;
     for (const b of wrap.querySelectorAll('th [data-k]')) b.onclick = () => { const k = b.dataset.k; opSort = { k, dir: opSort.k === k ? -opSort.dir : cols.find(c => c[0] === k)[2] }; redraw(); };
     for (const r of wrap.querySelectorAll('tr[data-op]')) r.onclick = () => openOperator(r.dataset.op);
-    el.appendChild(card('How each operator has run', `On time means within 5 minutes of the timetable, averaged over the ${RANGE_WORDS[range]}${d.firstOf.on && d.days < d.range ? ` (recorded since ${dayShort(d.firstOf.on)})` : ''}. Official is Network Rail's punctuality measure, which counts cancelled trains too. Small operators' figures swing more, as they have few trains. Choose an operator to see its record.`, wrap, null, 'wide'));
+    el.appendChild(card('How each operator has run', `On time means within 5 minutes of the timetable, averaged over the ${RANGE_WORDS[range]}. Official is Network Rail's punctuality measure, which counts cancelled trains too. Small operators' figures swing more, as they have few trains. Choose an operator to see its record.`, wrap, null, 'wide'));
   }
 
   function renderOperator(el, name) {
@@ -999,7 +1000,7 @@
   // disruption, and the share of service time with good service.
   function reliability(host) {
     const url = `/api/trends?days=${range}`, d = get(url);
-    host.appendChild(rangeBar(null));
+    host.appendChild(rangeBar(d));
     if (!d) { host.appendChild(waiting(url)); return; }
     const name = id => { const l = (data.tfl.lines || []).find(x => x.id === id); return l ? l.name : id; };
     const rows = d.lines.filter(l => l.good != null || l.today.good != null).sort((a, b) => (b.good ?? b.today.good) - (a.good ?? a.today.good));
